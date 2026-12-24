@@ -25,7 +25,7 @@ tools --> (standalone, provides build scripts)
 
 ## Tech stack
 
-- TypeScript (strict, `~5.9.3`), ESM-only
+- TypeScript (strict, `~7.1.2`), ESM-only
 - Node >= 22.13.0
 - npm workspaces
 - Build: esbuild (bundling) + tsc (type checking/declarations)
