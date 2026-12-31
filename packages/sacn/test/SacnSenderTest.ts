@@ -64,6 +64,34 @@ describe("SacnSender", () => {
     ]);
   });
 
+  it("should start a new stream after the terminated packets if data follows at once", async () => {
+    sender = createSender();
+    await sender.waitReady();
+    sender.sendDmx(5, Uint8Array.from([1]));
+    const terminated = sender.terminate(5);
+    sender.sendDmx(5, Uint8Array.from([2]));
+    await terminated;
+    await delay(50);
+    const seen = packets.map((p) => [p[111], p[112], p[126]]);
+    assert.deepEqual(seen, [
+      [0, 0, 1],
+      [1, 0x40, 1],
+      [2, 0x40, 1],
+      [3, 0x40, 1],
+      [4, 0, 2],
+    ]);
+  });
+
+  it("should terminate a stream only once", async () => {
+    sender = createSender();
+    await sender.waitReady();
+    sender.sendDmx(5, Uint8Array.from([1]));
+    await sender.terminate(5);
+    await sender.terminate(5);
+    await delay(50);
+    assert.equal(packets.length, 4);
+  });
+
   it("should not send terminated packets for an unused universe", async () => {
     sender = createSender();
     await sender.waitReady();

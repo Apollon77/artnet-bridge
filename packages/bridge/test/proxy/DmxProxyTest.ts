@@ -278,7 +278,7 @@ describe("DMX proxy", () => {
       console.warn = originalWarn;
     }
     assert.equal(lines.length, 1);
-    assert.match(String(lines[0]), /Universe 0: unmapped channels 15 have/);
+    assert.match(String(lines[0]), /Universe 0: unmapped channels 15 received/);
   });
 
   it("should start with a section that is no array and report the error", () => {

@@ -16,6 +16,9 @@ let proxyDraft = [];
 /** JSON of the proxy targets the draft started from */
 let proxyBaseline = "[]";
 
+/** JSON of the draft when the running save started */
+let proxySubmitted = "[]";
+
 /** Functions per target that update computed texts without replacing the inputs */
 const proxyUpdaters = new Map();
 
@@ -112,6 +115,7 @@ function applyProxyDraft(freshConfig) {
   if (pending) {
     throw new Error('Not saved: click "Add channels" for the entered target channels, or clear them.');
   }
+  proxySubmitted = JSON.stringify(proxyDraft);
   if (!hasUnsavedProxyChanges()) return;
   const fresh = JSON.stringify(savedProxyTargets(freshConfig));
   if (fresh !== proxyBaseline && fresh !== JSON.stringify(proxyDraft)) {
@@ -124,9 +128,8 @@ function applyProxyDraft(freshConfig) {
 
 /** Take over the state after a save. Edits made while the save was running stay unsaved. */
 function proxyTargetsSaved() {
-  const saved = JSON.stringify(savedProxyTargets());
-  if (!hasUnsavedProxyChanges()) resetProxyDraft();
-  else proxyBaseline = saved;
+  if (JSON.stringify(proxyDraft) === proxySubmitted) resetProxyDraft();
+  else proxyBaseline = proxySubmitted;
 }
 
 function isEditableProxyTarget(target) {

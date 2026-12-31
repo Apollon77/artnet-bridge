@@ -28,8 +28,8 @@ describe("UnmappedChannelLogger", () => {
     logger.check(0, frame(1, 5));
     logger.check(0, frame(1, 9));
     assert.equal(lines.length, 2);
-    assert.match(lines[0], /Universe 0: unmapped channels 1, 5-6, 512 have/);
-    assert.match(lines[1], /unmapped channels 9 have/);
+    assert.match(lines[0], /Universe 0: unmapped channels 1, 5-6, 512 received/);
+    assert.match(lines[1], /unmapped channels 9 received/);
   });
 
   it("should stay silent for mapped channels, zeros and other universes", () => {
@@ -48,6 +48,6 @@ describe("UnmappedChannelLogger", () => {
     assert.equal(lines.length, 1);
     await new Promise((resolve) => setTimeout(resolve, 70));
     logger.check(0, frame());
-    assert.match(lines[1], /unmapped channels 20-21 have/);
+    assert.match(lines[1], /unmapped channels 20-21 received/);
   });
 });

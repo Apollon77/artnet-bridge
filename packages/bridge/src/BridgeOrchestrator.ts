@@ -5,12 +5,11 @@ import type {
   Entity,
   EntityUpdate,
   EntityValue,
-  DmxChannelMapping,
 } from "@artnet-bridge/protocol";
 import { computeDmxEnd } from "@artnet-bridge/protocol";
 import type { AppConfig, BridgeConfig } from "./config/ConfigSchema.js";
 import { ArtNetTrafficLogger } from "./ArtNetTrafficLogger.js";
-import { DmxMapper } from "./dmx/DmxMapper.js";
+import { type BridgeMapping, DmxMapper } from "./dmx/DmxMapper.js";
 import { UnmappedChannelLogger } from "./dmx/UnmappedChannelLogger.js";
 import { DmxProxy, type ProxyTargetStatus } from "./proxy/DmxProxy.js";
 import { RealtimeScheduler } from "./scheduler/RealtimeScheduler.js";
@@ -191,7 +190,7 @@ export class BridgeOrchestrator {
     // 5. Start proxy targets
     this.proxy = new DmxProxy(this.config.proxyTargets);
     await this.proxy.start();
-    this.unmappedChannelLogger = this.createUnmappedChannelLogger(this.proxy);
+    this.unmappedChannelLogger = createUnmappedChannelLogger(this.proxy, mappings);
 
     // 6. Start ArtNet listener
     // Report configured universes in ArtPollReply so controllers see what we listen on
@@ -424,30 +423,8 @@ export class BridgeOrchestrator {
     }
   }
 
-  /** Checks the universes that proxy targets read. Channels mapped to bridge entities count as used. */
-  private createUnmappedChannelLogger(proxy: DmxProxy): UnmappedChannelLogger {
-    const used = proxy.sourceChannels;
-    for (const bridge of this.config.bridges) {
-      const ranges = used.get(bridge.universe);
-      for (const mapping of bridge.channelMappings) {
-        ranges?.push({ start: mapping.dmxStart, end: computeDmxEnd(mapping) });
-      }
-    }
-    return new UnmappedChannelLogger(used);
-  }
-
-  private buildMappings(): Array<{
-    bridgeId: string;
-    universe: number;
-    entity: Entity;
-    mapping: DmxChannelMapping;
-  }> {
-    const result: Array<{
-      bridgeId: string;
-      universe: number;
-      entity: Entity;
-      mapping: DmxChannelMapping;
-    }> = [];
+  private buildMappings(): BridgeMapping[] {
+    const result = new Array<BridgeMapping>();
 
     for (const bridgeConfig of this.config.bridges) {
       // Find the protocol bridge that matches this config
@@ -601,4 +578,16 @@ export class BridgeOrchestrator {
   private findEntity(bridgeId: string, entityId: string): Entity | undefined {
     return this.entityIndex.get(`${bridgeId}:${entityId}`);
   }
+}
+
+/** Checks the universes that proxy targets read. Channels mapped to bridge entities count as used. */
+function createUnmappedChannelLogger(
+  proxy: DmxProxy,
+  mappings: BridgeMapping[],
+): UnmappedChannelLogger {
+  const used = proxy.sourceChannels;
+  for (const { universe, mapping } of mappings) {
+    used.get(universe)?.push({ start: mapping.dmxStart, end: computeDmxEnd(mapping) });
+  }
+  return new UnmappedChannelLogger(used);
 }

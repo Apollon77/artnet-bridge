@@ -55,7 +55,7 @@ export class UnmappedChannelLogger {
     if (state.pending.size === 0 || now - state.lastLogTime < this.logIntervalMs) return;
     console.warn(
       `[Proxy] Universe ${universe}: unmapped channels ${formatChannels(state.pending)} ` +
-        `have values other than 0 and are not forwarded`,
+        `received values other than 0 and are not forwarded`,
     );
     for (const channel of state.pending) state.reported.add(channel);
     state.pending.clear();

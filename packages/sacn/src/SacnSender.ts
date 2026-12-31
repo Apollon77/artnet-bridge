@@ -23,8 +23,10 @@ export interface SacnSenderOptions {
 }
 
 interface UniverseStream {
+  /** Continues after a termination, or receivers could reject a resumed stream as out of order */
   sequence: number;
-  lastData: Uint8Array;
+  /** Undefined while the stream is terminated */
+  lastData?: Uint8Array;
 }
 
 /** Sends DMX data as sACN (ANSI E1.31) data packets. */
@@ -85,15 +87,23 @@ export class SacnSender {
     );
   }
 
-  /** Tell receivers that this source stops sending the universe. No-op if nothing was sent. */
+  /**
+   * Tell receivers that this source stops sending the universe. No-op if nothing was sent.
+   *
+   * All packets are queued before this returns, so data sent afterwards starts a new stream.
+   */
   async terminate(universe: number): Promise<void> {
     const stream = this.streams.get(universe);
-    if (!stream || this.closed) return;
-    this.streams.delete(universe);
+    if (!stream?.lastData || this.closed) return;
+    const { lastData } = stream;
+    stream.lastData = undefined;
+    const sends = new Array<Promise<void>>();
+    for (let i = 0; i < TERMINATION_PACKETS; i++) {
+      stream.sequence = (stream.sequence + 1) & 0xff;
+      sends.push(this.sendPacket(universe, lastData, stream.sequence, true));
+    }
     try {
-      for (let i = 1; i <= TERMINATION_PACKETS; i++) {
-        await this.sendPacket(universe, stream.lastData, (stream.sequence + i) & 0xff, true);
-      }
+      await Promise.all(sends);
     } catch (err) {
       this.onError(toError(err));
     }
