@@ -110,12 +110,12 @@
               <div class="proxy-fields">
                 <label>
                   <span>Wait for all input universes (ms)</span>
-                  <input id="cfgProxyFrameWait" type="number" min="0" max="1000" placeholder="0" />
+                  <input id="cfgProxyFrameWait" type="number" min="0" max="1000" placeholder="15" />
                 </label>
               </div>
               <div class="muted">
                 For targets fed by several input universes: how long a frame waits for the others. 0
-                does not wait, so a frame can mix two images.
+                does not wait, so a frame can mix two images. Default: 15.
               </div>
             </div>
           </div>

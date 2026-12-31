@@ -80,7 +80,7 @@ If the config file does not exist on first run, a default one is created.
     }
   ],
 
-  "proxyFrameWaitMs": 0                 // Optional: wait for all source universes, in ms
+  "proxyFrameWaitMs": 15                // Optional: wait for all source universes, in ms
 }
 ```
 
@@ -183,7 +183,7 @@ A universe holds 170 `rgb` or 128 `dimmer-rgb` colors, so longer strips need one
 
 A controller sends the universes of one image one after the other. If several source universes feed one frame, the frame can contain new data of the first universe and old data of the others. On a long LED strip this can be visible as a break in fast effects.
 
-`proxyFrameWaitMs` is a setting at the top level of the config, next to `proxyTargets`, and applies to all targets. It is the longest time in milliseconds, 0-1000, that a frame waits for the other universes after the first one arrived. The frame is sent earlier when all of them have arrived. The default 0 does not wait: a frame is sent with the data that is there, at most every 23 ms. Only the first frame after a start, or after sending stopped because the source was silent, waits up to one second for all universes.
+`proxyFrameWaitMs` is a setting at the top level of the config, next to `proxyTargets`, and applies to all targets. It is the longest time in milliseconds, 0-1000, that a frame waits for the other universes after the first one arrived. The frame is sent earlier when all of them have arrived. The default is 15, which suits controllers with 25 to 44 fps that send all universes of an image within about 7 ms. With 0, a frame does not wait: it is sent with the data that is there, at most every 23 ms. Only the first frame after a start, or after sending stopped because the source was silent, waits up to one second for all universes.
 
 The wait must be longer than the controller needs to send all universes of one image, and shorter than the pause before the next image. With a longer wait, one lost packet is enough to combine the end of each image with the start of the next one, and this can continue until the source pauses. About half the time between two images is a good start:
 
@@ -251,7 +251,7 @@ The following are validated at config save time and at startup:
 - Two proxy targets must not send the same universe to the same address and port. For DDP, only one target per address and port is allowed
 - `proxyFrameWaitMs` must be between 0 and 1000
 
-An invalid proxy target in a hand-edited file is skipped and the reason is shown in the log and the web UI. The bridge still starts, but no config change can be saved until the target is fixed or removed. Of two conflicting targets, the first one runs. An invalid `proxyFrameWaitMs` is replaced by 0, with a message in the log. Correct it in the web UI or in the file, because it can also block saving.
+An invalid proxy target in a hand-edited file is skipped and the reason is shown in the log and the web UI. The bridge still starts, but no config change can be saved until the target is fixed or removed. Of two conflicting targets, the first one runs. An invalid `proxyFrameWaitMs` is replaced by the default, with a message in the log. Correct it in the web UI or in the file, because it can also block saving.
 
 ## Default Values
 

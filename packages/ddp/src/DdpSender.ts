@@ -27,6 +27,7 @@ export class DdpSender {
   private sequence = 0;
   private bound = false;
   private closed = false;
+  private readonly pendingFrames = new Set<Promise<void>>();
 
   constructor(options: DdpSenderOptions) {
     this.options = options;
@@ -73,12 +74,17 @@ export class DdpSender {
         ),
       );
     }
-    Promise.all(sends).then(() => callback?.(null), callback ?? this.onError);
+    const frame = Promise.all(sends)
+      .then(() => callback?.(null), callback ?? this.onError)
+      .finally(() => this.pendingFrames.delete(frame));
+    this.pendingFrames.add(frame);
   }
 
+  /** Send the frames that were already passed to `sendFrame`, then close the socket. */
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    await Promise.allSettled(this.pendingFrames);
     await new Promise<void>((resolve) => this.socket.close(() => resolve()));
   }
 

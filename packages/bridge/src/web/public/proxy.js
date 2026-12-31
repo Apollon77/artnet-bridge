@@ -19,7 +19,7 @@ const SOURCE_CHANNELS = { rgb: 3, "dimmer-rgb": 4 };
 let proxyDraft = [];
 
 /** JSON of the proxy settings the draft started from */
-let proxyBaseline = proxySettingsJson([], 0);
+let proxyBaseline = proxySettingsJson([], undefined);
 
 /** Functions per target that update computed texts without replacing the inputs */
 const proxyUpdaters = new Map();
@@ -99,7 +99,7 @@ function savedProxyTargets(source = config) {
 }
 
 function savedProxySettings(source) {
-  return proxySettingsJson(savedProxyTargets(source), source.proxyFrameWaitMs ?? 0);
+  return proxySettingsJson(savedProxyTargets(source), source.proxyFrameWaitMs);
 }
 
 function editedProxySettings() {
@@ -110,13 +110,15 @@ function proxySettingsJson(targets, frameWaitMs) {
   return JSON.stringify({ targets, frameWaitMs });
 }
 
+/** Returns undefined if the field is empty, which means the default. */
 function editedFrameWait() {
-  return Number($("#cfgProxyFrameWait").value);
+  const { value } = $("#cfgProxyFrameWait");
+  return value === "" ? undefined : Number(value);
 }
 
 function resetProxyDraft() {
   proxyDraft = structuredClone(savedProxyTargets());
-  $("#cfgProxyFrameWait").value = config.proxyFrameWaitMs || "";
+  $("#cfgProxyFrameWait").value = config.proxyFrameWaitMs ?? "";
   proxyBaseline = savedProxySettings(config);
   renderProxyEditor();
 }
@@ -140,7 +142,7 @@ function applyProxyDraft(freshConfig) {
   const fresh = savedProxySettings(freshConfig);
   if (isSectionEdited("proxy settings", proxyBaseline, editedProxySettings(), fresh)) {
     freshConfig.proxyTargets = structuredClone(proxyDraft);
-    freshConfig.proxyFrameWaitMs = editedFrameWait() || undefined;
+    freshConfig.proxyFrameWaitMs = editedFrameWait();
   }
 }
 

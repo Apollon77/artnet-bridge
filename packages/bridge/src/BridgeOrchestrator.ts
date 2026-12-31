@@ -191,9 +191,9 @@ export class BridgeOrchestrator {
     // 5. Start proxy targets
     const { proxyTargets, proxyFrameWaitMs } = this.config;
     const frameWaitErrors = validateFrameWait(proxyFrameWaitMs);
-    for (const error of frameWaitErrors) console.error(`[Proxy] ${error}. Using 0`);
+    for (const error of frameWaitErrors) console.error(`[Proxy] ${error}. Using the default`);
     this.proxy = new DmxProxy(proxyTargets, {
-      frameWaitMs: frameWaitErrors.length > 0 ? 0 : proxyFrameWaitMs,
+      frameWaitMs: frameWaitErrors.length > 0 ? undefined : proxyFrameWaitMs,
     });
     await this.proxy.start();
     this.unmappedChannelLogger = createUnmappedChannelLogger(this.proxy, mappings);

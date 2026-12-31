@@ -12,13 +12,16 @@ const SOURCE_TIMEOUT_MS = 10_000;
 /** Longest wait for the first frame of every source universe. */
 const COLLECT_MS = 1000;
 
+/** Shorter than the pause between two images, also at 44 fps, the maximum of DMX512. */
+export const DEFAULT_FRAME_WAIT_MS = 15;
+
 export interface ProxyFrameTiming {
   keepAliveMs?: number;
   sourceTimeoutMs?: number;
   collectMs?: number;
   /**
-   * Longest wait for the other source universes after the first one arrived (default: 0, send at
-   * once)
+   * Longest wait for the other source universes after the first one arrived (default: 15). 0 sends
+   * at once.
    */
   frameWaitMs?: number;
 }
@@ -86,7 +89,7 @@ export class ProxyFrame {
     this.keepAliveMs = timing?.keepAliveMs ?? KEEP_ALIVE_MS;
     this.sourceTimeoutMs = timing?.sourceTimeoutMs ?? SOURCE_TIMEOUT_MS;
     this.collectMs = timing?.collectMs ?? COLLECT_MS;
-    this.frameWaitMs = timing?.frameWaitMs ?? 0;
+    this.frameWaitMs = timing?.frameWaitMs ?? DEFAULT_FRAME_WAIT_MS;
   }
 
   /** True while frames are sent to the target. */

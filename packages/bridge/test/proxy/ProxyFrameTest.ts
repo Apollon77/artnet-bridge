@@ -129,7 +129,7 @@ describe("ProxyFrame", () => {
   });
 
   it("should send at once again after a delayed frame", async () => {
-    create({ collectMs: 0 });
+    create({ collectMs: 0, frameWaitMs: 0 });
     frame.handleSource(0, source({ 101: 1 }));
     frame.handleSource(1, source({}));
     frame.handleSource(0, source({ 101: 2 }));
@@ -150,13 +150,25 @@ describe("ProxyFrame", () => {
     assert.ok(output.sent[1].time - output.sent[0].time < 1400);
   });
 
-  it("should send at once without a configured wait", async () => {
-    create();
+  it("should send at once with a wait of 0", async () => {
+    create({ frameWaitMs: 0 });
     frame.handleSource(0, source({ 101: 1 }));
     frame.handleSource(1, source({ 512: 1 }));
     await waitUntil(() => performance.now() - output.sent[0].time > 25);
     frame.handleSource(0, source({ 101: 2 }));
     assert.deepEqual(output.sent.at(-1)?.data, [0, 2, 0, 0, 1]);
+  });
+
+  it("should wait 15 ms by default", async () => {
+    create();
+    frame.handleSource(0, source({ 101: 1 }));
+    frame.handleSource(1, source({}));
+    await waitUntil(() => performance.now() - output.sent[0].time > 25);
+    const start = performance.now();
+    frame.handleSource(0, source({ 101: 2 }));
+    assert.equal(output.sent.length, 1);
+    await waitUntil(() => output.sent.length === 2);
+    assert.ok(output.sent[1].time - start >= 14);
   });
 
   it("should wait for the other source universe before it sends", async () => {

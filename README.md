@@ -8,7 +8,7 @@ Currently supports **Philips Hue** with both realtime entertainment streaming an
 
 ### Several universes on one LED strip
 
-An RGB universe holds 170 pixels, so a longer strip needs several universes, which arrive one after the other. By default a frame does not wait for all of them. If fast effects show a visible break where two universes meet, set `proxyFrameWaitMs` so that a frame waits for all of them. Use about half the time between two images of your controller: 30 fps means 33 ms between images, so start with 15 ms. At 40 fps (25 ms), start with 12 ms. See [Waiting for All Source Universes](docs/configuration.md#waiting-for-all-source-universes).
+An RGB universe holds 170 pixels, so a longer strip needs several universes, which arrive one after the other. By default, a frame waits up to 15 ms for all of them. This suits 30 fps, which means 33 ms between two images. If fast effects show a visible break where two universes meet, adjust `proxyFrameWaitMs`: about half the time between two images is a good start, for example 20 ms at 25 fps or 12 ms at 40 fps. 0 turns the wait off. See [Waiting for All Source Universes](docs/configuration.md#waiting-for-all-source-universes).
 
 ## Quick Start
 

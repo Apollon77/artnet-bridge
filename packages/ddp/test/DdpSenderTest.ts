@@ -98,6 +98,14 @@ describe("DdpSender", () => {
     await early.close();
   });
 
+  it("should send a frame completely before it closes", async () => {
+    const results = new Array<Error | null>();
+    sender.sendFrame(new Uint8Array(3000), (error) => results.push(error));
+    await sender.close();
+    assert.deepEqual(results, [null]);
+    while (packets.length < 3) await once(display, "message");
+  });
+
   it("should drop data after close", async () => {
     await sender.close();
     sender.sendFrame(new Uint8Array(3), () => assert.fail("must not be sent"));

@@ -15,7 +15,7 @@ export interface AppConfig {
   bridges: BridgeConfig[];
   /** Other Art-Net, sACN or DDP receivers that get parts of the received DMX data */
   proxyTargets?: ProxyTargetConfig[];
-  /** How long a proxy frame waits for the other source universes, in ms (default: 0) */
+  /** How long a proxy frame waits for the other source universes, in ms (default: 15) */
   proxyFrameWaitMs?: number;
 }
 
