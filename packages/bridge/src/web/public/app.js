@@ -31,9 +31,13 @@ function escapeHtml(s) {
 }
 
 async function api(method, url, body, signal) {
+  return (await request(method, url, body, signal)).json;
+}
+
+async function request(method, url, body, signal, headers) {
   const res = await fetch(url, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: body ? { "Content-Type": "application/json", ...headers } : headers,
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });
@@ -42,9 +46,33 @@ async function api(method, url, body, signal) {
     return {};
   });
   if (!res.ok) {
-    throw new Error(json.error || json.errors?.join(", ") || `${method} ${url} failed`);
+    const error = new Error(json.error || json.errors?.join(", ") || `${method} ${url} failed`);
+    error.status = res.status;
+    throw error;
   }
-  return json;
+  return { json, headers: res.headers };
+}
+
+const SAVE_ATTEMPTS = 3;
+
+/**
+ * Change the saved config and return it. Pairing, the CLI and other tabs write the config too, so
+ * `change` is applied to the current state, and again if someone else saved at the same moment.
+ *
+ * @param change - edits the given config. May run several times. Throws to cancel the save.
+ */
+async function updateConfig(change, signal) {
+  for (let attempt = 1; ; attempt++) {
+    const { json: fresh, headers } = await request("GET", "/api/config", undefined, signal);
+    change(fresh);
+    try {
+      const revision = headers.get("X-Config-Revision");
+      await request("PUT", "/api/config", fresh, signal, { "X-Config-Revision": revision });
+      return fresh;
+    } catch (e) {
+      if (e.status !== 409 || attempt === SAVE_ATTEMPTS) throw e;
+    }
+  }
 }
 
 function toast(el, kind, msg) {
@@ -997,12 +1025,10 @@ async function saveConfig() {
   status.textContent = "Saving...";
   try {
     if (!config) throw new Error("Not saved: the config could not be loaded. Press Refresh.");
-    // Pairing and the CLI also write the config, so start from the saved state
-    const freshConfig = await api("GET", "/api/config", undefined, signal);
-    applyArtnetSettings(freshConfig);
-    applyProxyDraft(freshConfig);
-    await api("PUT", "/api/config", freshConfig, signal);
-    config = freshConfig;
+    config = await updateConfig((fresh) => {
+      applyArtnetSettings(fresh);
+      applyProxyDraft(fresh);
+    }, signal);
     renderConfigPanel();
     toast(status, "ok", "Saved. Restart the bridge to apply changes.");
   } catch (e) {
@@ -1177,21 +1203,6 @@ function renderMappingEditor(bridgeId) {
     saveStatusEl.textContent = "";
     saveStatusEl.className = "mapping-success";
     try {
-      // Re-read config to avoid stale data
-      var freshConfig = await api("GET", "/api/config");
-      var bridgeIdx = -1;
-      for (var i = 0; i < freshConfig.bridges.length; i++) {
-        if (freshConfig.bridges[i].id === bridgeId) {
-          bridgeIdx = i;
-          break;
-        }
-      }
-      if (bridgeIdx === -1) {
-        saveStatusEl.className = "mapping-error";
-        saveStatusEl.textContent = "Bridge not found in config.";
-        return;
-      }
-
       // Build channelMappings from state
       var newMappings = [];
       for (var i = 0; i < mappingState.length; i++) {
@@ -1206,11 +1217,13 @@ function renderMappingEditor(bridgeId) {
         }
       }
 
-      freshConfig.bridges[bridgeIdx].channelMappings = newMappings;
       var submittedState = JSON.stringify(mappingState);
-      await api("PUT", "/api/config", freshConfig);
+      config = await updateConfig(function (fresh) {
+        var bridge = fresh.bridges.find(function (b) { return b.id === bridgeId; });
+        if (!bridge) throw new Error("Bridge not found in config.");
+        bridge.channelMappings = newMappings;
+      });
       savedMappingState = submittedState;
-      config = freshConfig; // update local cache
       saveStatusEl.textContent = "Saved \u2713 Restart the bridge to apply changes.";
 
       // Reload entities to update DMX column

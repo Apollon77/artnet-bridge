@@ -176,6 +176,29 @@ h1 span { color: var(--text); }
     });
   }
 
+  /** The revision makes the server reject the save if the config changed since it was read */
+  function saveEntertainmentConfigId(bridgeId, configId, attempts) {
+    var revision;
+    return fetch("/api/config").then(function(r) {
+      if (!r.ok) throw new Error("Failed to read config");
+      revision = r.headers.get("X-Config-Revision");
+      return r.json();
+    }).then(function(cfg) {
+      var bridge = cfg.bridges.find(function(b) { return b.id === bridgeId; });
+      if (!bridge) throw new Error("Bridge not found in config");
+      if (!bridge.protocolConfig) bridge.protocolConfig = {};
+      bridge.protocolConfig.entertainmentConfigId = configId;
+      return fetch("/api/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Config-Revision": revision },
+        body: JSON.stringify(cfg),
+      });
+    }).then(function(res) {
+      if (res.status !== 409 || attempts <= 1) return res;
+      return saveEntertainmentConfigId(bridgeId, configId, attempts - 1);
+    });
+  }
+
   function init() {
     fetch("/api/status").then(function(res) {
       if (!res.ok) throw new Error("Failed to fetch status");
@@ -360,20 +383,7 @@ h1 span { color: var(--text); }
           saveMsg.className = "save-msg";
           saveMsg.textContent = "Saving...";
 
-          fetch("/api/config").then(function(r) {
-            if (!r.ok) throw new Error("Failed to read config");
-            return r.json();
-          }).then(function(cfg) {
-            var idx = cfg.bridges.findIndex(function(b) { return b.id === bridgeId; });
-            if (idx === -1) throw new Error("Bridge not found in config");
-            if (!cfg.bridges[idx].protocolConfig) cfg.bridges[idx].protocolConfig = {};
-            cfg.bridges[idx].protocolConfig.entertainmentConfigId = checked.value;
-            return fetch("/api/config", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(cfg),
-            });
-          }).then(function(putRes) {
+          saveEntertainmentConfigId(bridgeId, checked.value, 3).then(function(putRes) {
             if (!putRes.ok) throw new Error("Save failed: HTTP " + putRes.status);
             saveMsg.className = "save-msg";
             saveMsg.textContent = "Saved! Restart the bridge to apply.";

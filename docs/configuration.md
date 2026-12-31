@@ -149,6 +149,7 @@ Behavior:
 - 10 seconds after the last source frame, sending stops, so the target can detect the signal loss. If several source universes feed one target universe, sending stops when all of them are silent. Until then the last values of a silent one are kept.
 - When sending starts, the first frame waits up to 1 second until every source universe has delivered data.
 - Art-Net 4 expects unicast. Use broadcast only for older devices that need it.
+- Art-Net packets are sent to port 6454 (or the configured `port`) from a random source port. The specification also names 6454 as source port. A device or firewall that checks the source port ignores the data.
 - A frame always starts at channel 1 and ends at the highest routed channel (Art-Net: at the next even channel). Channels in between without a route are sent as 0, because a DMX frame has no gaps. If another controller sends to the same universe, these zeros can conflict with it.
 - Source channels without a route are not forwarded. If one has a value other than 0 and is not mapped to a bridge entity either, a warning is logged once per channel and start.
 - One source channel can feed several targets and also a bridge entity.

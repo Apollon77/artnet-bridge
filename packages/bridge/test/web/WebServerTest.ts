@@ -141,6 +141,31 @@ describe("WebServer", () => {
     assert.equal(body.success, true);
   });
 
+  it("PUT /api/config rejects a save based on an older revision", async () => {
+    const get = async (): Promise<string> => {
+      const res = await fetch(`${baseUrl}/api/config`);
+      return res.headers.get("X-Config-Revision") ?? "";
+    };
+    const put = (port: number, revision: string): Promise<Response> =>
+      fetch(`${baseUrl}/api/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Config-Revision": revision },
+        body: JSON.stringify({
+          ...makeTestConfig(),
+          artnet: { bindAddress: "127.0.0.1", port },
+        }),
+      });
+
+    configManager.save(makeTestConfig());
+    const old = await get();
+    assert.equal((await put(7000, old)).status, 200);
+    const rejected = await put(7001, old);
+    assert.equal(rejected.status, 409);
+    assert.match((await rejected.json()).error, /changed in the meantime/);
+    assert.equal(configManager.load().artnet.port, 7000, "file stays unchanged");
+    assert.equal((await put(7001, await get())).status, 200);
+  });
+
   it("PUT /api/config with invalid config returns 400", async () => {
     const badConfig = { version: 999, artnet: {}, web: {}, bridges: [] };
     const res = await fetch(`${baseUrl}/api/config`, {
