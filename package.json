@@ -5,6 +5,7 @@
     "workspaces": [
         "packages/artnet",
         "packages/sacn",
+        "packages/ddp",
         "packages/protocol",
         "packages/protocol-hue",
         "packages/bridge"

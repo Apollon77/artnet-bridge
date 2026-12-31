@@ -13,6 +13,9 @@
             "path": "../../artnet/src"
         },
         {
+            "path": "../../ddp/src"
+        },
+        {
             "path": "../../protocol-hue/src"
         },
         {

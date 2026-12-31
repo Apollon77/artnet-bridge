@@ -11,7 +11,7 @@ This is the main application package. It contains the orchestrator, schedulers, 
 | `src/BridgeOrchestrator.ts` | Core orchestration: connects adapters, builds mappings, creates schedulers, handles DMX frames |
 | `src/dmx/DmxMapper.ts` | Extracts entity values from DMX frames based on channel mappings |
 | `src/dmx/UnmappedChannelLogger.ts` | Warns about values on unused channels of universes that proxy targets read |
-| `src/proxy/` | Forwards channel ranges to other Art-Net / sACN receivers (see its `AGENT.md`) |
+| `src/proxy/` | Forwards channel ranges to other Art-Net / sACN / DDP receivers (see its `AGENT.md`) |
 | `src/config/ProxyConfig.ts` | Proxy target types and validation |
 | `src/scheduler/RealtimeScheduler.ts` | Dirty-set batching for entertainment streaming |
 | `src/scheduler/LimitedScheduler.ts` | FIFO round-robin for REST API rate limiting |
@@ -85,6 +85,7 @@ interface AppConfig {
   web: { port: number; enabled: boolean };
   bridges: BridgeConfig[];
   proxyTargets?: ProxyTargetConfig[];
+  proxyFrameWaitMs?: number;
 }
 
 interface BridgeConfig {

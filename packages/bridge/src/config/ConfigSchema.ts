@@ -1,6 +1,6 @@
 import type { DmxChannelMapping } from "@artnet-bridge/protocol";
 import { validateMappings } from "@artnet-bridge/protocol";
-import { type ProxyTargetConfig, validateProxyTargets } from "./ProxyConfig.js";
+import { type ProxyTargetConfig, validateFrameWait, validateProxyTargets } from "./ProxyConfig.js";
 
 export interface AppConfig {
   version: number;
@@ -13,8 +13,10 @@ export interface AppConfig {
     enabled: boolean;
   };
   bridges: BridgeConfig[];
-  /** Other Art-Net or sACN receivers that get parts of the received DMX data */
+  /** Other Art-Net, sACN or DDP receivers that get parts of the received DMX data */
   proxyTargets?: ProxyTargetConfig[];
+  /** How long a proxy frame waits for the other source universes, in ms (default: 15) */
+  proxyFrameWaitMs?: number;
 }
 
 export interface BridgeConfig {
@@ -102,6 +104,7 @@ export function validateConfig(config: AppConfig): string[] {
   }
 
   errors.push(...validateProxyTargets(config.proxyTargets));
+  errors.push(...validateFrameWait(config.proxyFrameWaitMs));
 
   return errors;
 }

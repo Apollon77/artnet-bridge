@@ -160,6 +160,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("#btnSaveConfig").addEventListener("click", saveConfig);
   $("#btnAddArtnetTarget").addEventListener("click", () => addProxyTarget("artnet"));
   $("#btnAddSacnTarget").addEventListener("click", () => addProxyTarget("sacn"));
+  $("#btnAddDdpTarget").addEventListener("click", () => addProxyTarget("ddp"));
 
   await refresh();
   startStatusPolling();
@@ -985,7 +986,7 @@ function hasUnsavedConfigChanges() {
   return (
     JSON.stringify(editedArtnetSettings()) !== artnetBaseline ||
     hasUnsavedProxyChanges() ||
-    hasPendingChannelRanges()
+    hasPendingProxyRanges()
   );
 }
 

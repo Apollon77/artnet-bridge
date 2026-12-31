@@ -98,13 +98,24 @@
             <div class="panel-title">Proxy targets</div>
             <div class="panel-body">
               <div class="muted">
-                Forward received Art-Net channels to other Art-Net or sACN devices. Channels of a
-                target universe that are not listed here are sent as 0 up to the highest listed one.
+                Forward received Art-Net channels to other Art-Net, sACN or DDP devices. Channels of a
+                target universe that are not listed here are sent as 0 up to the highest listed one. The same applies to pixels.
               </div>
               <div id="proxyConfigs" class="list" style="margin: 10px 0"></div>
               <div class="row">
                 <button id="btnAddArtnetTarget" class="btn">Add Art-Net target</button>
                 <button id="btnAddSacnTarget" class="btn">Add sACN target</button>
+                <button id="btnAddDdpTarget" class="btn">Add DDP target</button>
+              </div>
+              <div class="proxy-fields">
+                <label>
+                  <span>Wait for all input universes (ms)</span>
+                  <input id="cfgProxyFrameWait" type="number" min="0" max="1000" placeholder="15" />
+                </label>
+              </div>
+              <div class="muted">
+                For targets fed by several input universes: how long a frame waits for the others. 0
+                does not wait, so a frame can mix two images. Default: 15.
               </div>
             </div>
           </div>
