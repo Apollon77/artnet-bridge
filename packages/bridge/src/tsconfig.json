@@ -16,6 +16,9 @@
         },
         {
             "path": "../../protocol/src"
+        },
+        {
+            "path": "../../sacn/src"
         }
     ]
 }

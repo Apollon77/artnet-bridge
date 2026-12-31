@@ -108,10 +108,15 @@ function btn(text, cls, handler) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   $("#btnConfig").addEventListener("click", toggleConfigPanel);
-  $("#btnRefresh").addEventListener("click", refresh);
+  $("#btnRefresh").addEventListener("click", () => {
+    if (hasUnsavedProxyChanges() && !confirm("Discard unsaved changes to the proxy targets?")) return;
+    refresh();
+  });
   $("#btnDiscover").addEventListener("click", discover);
   $("#btnPair").addEventListener("click", pair);
   $("#btnSaveConfig").addEventListener("click", saveConfig);
+  $("#btnAddArtnetTarget").addEventListener("click", () => addProxyTarget("artnet"));
+  $("#btnAddSacnTarget").addEventListener("click", () => addProxyTarget("sacn"));
 
   await refresh();
   startStatusPolling();
@@ -694,9 +699,11 @@ function startStatusPolling() {
       const status = await api("GET", "/api/status");
       updateGlobalStatus(true);
       renderArtnetStatus(status.artnet);
+      renderProxyStatus(status.proxyTargets);
     } catch {
       updateGlobalStatus(false);
       renderArtnetStatus(null);
+      renderProxyStatus(null);
     }
   };
   tick();
@@ -756,6 +763,7 @@ function renderConfigPanel() {
   $("#cfgArtnetBind").value = config.artnet?.bindAddress || "0.0.0.0";
   $("#cfgArtnetPort").value = config.artnet?.port || 6454;
   renderBridgeConfigList();
+  resetProxyDraft();
 }
 
 function renderBridgeConfigList() {
@@ -907,9 +915,16 @@ async function pair() {
 async function saveConfig() {
   const status = $("#saveStatus");
   try {
-    config.artnet.bindAddress = $("#cfgArtnetBind").value || "0.0.0.0";
-    config.artnet.port = Number($("#cfgArtnetPort").value) || 6454;
-    await api("PUT", "/api/config", config);
+    if (!config) throw new Error("Not saved: the config could not be loaded. Press Refresh.");
+    // Pairing and the CLI also write the config, so start from the saved state
+    const freshConfig = await api("GET", "/api/config");
+    freshConfig.artnet.bindAddress = $("#cfgArtnetBind").value || "0.0.0.0";
+    freshConfig.artnet.port = Number($("#cfgArtnetPort").value) || 6454;
+    applyProxyDraft(freshConfig);
+    await api("PUT", "/api/config", freshConfig);
+    config = freshConfig;
+    renderBridgeConfigList();
+    proxyTargetsSaved();
     toast(status, "ok", "Saved. Restart the bridge to apply changes.");
   } catch (e) {
     toast(status, "err", e.message);

@@ -55,6 +55,8 @@ export interface PollReplyOptions {
   swOut?: readonly [number, number, number, number];
   style?: number;
   macAddress?: readonly [number, number, number, number, number, number];
+  /** IP address of the root device if the node answers with several pages of ports */
+  bindIp?: readonly [number, number, number, number];
   /** Order of bound devices; 0 or 1 means root device (default: 1) */
   bindIndex?: number;
   status2?: number;
@@ -497,7 +499,10 @@ export function serializePollReplyPacket(options: PollReplyOptions = {}): Buffer
     for (let i = 0; i < 6; i++) buf[201 + i] = options.macAddress[i];
   }
 
-  // Field 38 (bytes 207-210): BindIp = 0
+  // Field 38 (bytes 207-210): BindIp
+  if (options.bindIp) {
+    for (let i = 0; i < 4; i++) buf[207 + i] = options.bindIp[i];
+  }
 
   // Field 39: BindIndex — 1 identifies this as the root device
   buf[211] = options.bindIndex ?? 1;

@@ -8,6 +8,14 @@ export {
   DEFAULT_CONFIG,
   validateConfig,
 } from "./config/ConfigSchema.js";
+export {
+  type ArtNetProxyTarget,
+  type ProxyRoute,
+  type ProxyTargetConfig,
+  type SacnProxyTarget,
+  validateProxyTargets,
+} from "./config/ProxyConfig.js";
+export type { ProxyTargetStatus } from "./proxy/DmxProxy.js";
 export { DmxMapper, type ExtractedValue } from "./dmx/DmxMapper.js";
 export { RealtimeScheduler } from "./scheduler/RealtimeScheduler.js";
 export { LimitedScheduler } from "./scheduler/LimitedScheduler.js";

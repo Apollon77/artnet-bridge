@@ -19,6 +19,9 @@
             "path": "../../protocol/src"
         },
         {
+            "path": "../../sacn/src"
+        },
+        {
             "path": "../src"
         }
     ]

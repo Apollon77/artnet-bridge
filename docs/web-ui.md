@@ -13,6 +13,7 @@ The default view shows a compact overview of the system:
 - All configured bridges with connection status
 - Entity count per bridge (realtime vs limited)
 - ArtNet frame rate per active universe
+- Proxy targets with their state: sending with frame rate, waiting for input, or error. Hidden if none is configured
 - Link to protocol-specific pages per bridge (if the adapter registered web handlers)
 - No live per-entity data by default (to keep bandwidth low)
 
@@ -26,6 +27,17 @@ Click a bridge to expand its detail panel. This shows:
 - Debug test controls: solid color buttons to send values directly (bypasses ArtNet, useful for testing). Only color entities are selected by default; entities without color, such as smart plugs, must be ticked explicitly
 
 Detail panels are loaded on demand. Entity data is only pushed to the client for bridges with an active subscription.
+
+## Proxy Targets
+
+Open **Config** and scroll to **Proxy targets** to forward received channels to other Art-Net or sACN devices:
+
+1. Click **Add Art-Net target** or **Add sACN target** and enter name, delivery and address.
+2. Enter the target universe and the target channels, for example `1-16, 33-48`, and the input universe of this bridge that supplies the data. Click **Add channels**.
+3. Each range becomes a row. The input channels are preset to the same numbers, or to the first free block if those are in use. Adjust them in the row. A warning is shown for input channels that also control something else.
+4. Click **Save config** and restart the bridge.
+
+See [Configuration](configuration.md#proxy-targets) for all options and the sending behavior.
 
 ## WebSocket Protocol
 

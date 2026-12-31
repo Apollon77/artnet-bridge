@@ -53,7 +53,7 @@ npm run server -- --debug-artnet      # from the monorepo
 | Line | Meaning |
 |------|---------|
 | `No Art-Net traffic received` | Nothing reaches the bridge — check the console's target address, the network interface, and UDP port 6454 |
-| `universe NOT configured` | DMX arrives on a universe no bridge is mapped to |
+| `universe NOT configured` | DMX arrives on a universe that no bridge and no proxy target uses |
 | `Dropped datagram … <reason>` | Malformed packet or an opcode this bridge does not handle; reason plus the first bytes are printed |
 | `OpPollReply sent … advertising universes` | What this bridge announces during discovery |
 | `OpPollReply from …` | Another Art-Net node on the network announced itself |

@@ -5,6 +5,9 @@
             "path": "packages/artnet"
         },
         {
+            "path": "packages/sacn"
+        },
+        {
             "path": "packages/protocol"
         },
         {

@@ -1,4 +1,4 @@
-import { ArtNetReceiver } from "@artnet-bridge/artnet";
+import type { ArtNetReceiver, SourceInfo } from "@artnet-bridge/artnet";
 import type {
   ProtocolAdapter,
   ProtocolBridge,
@@ -7,9 +7,12 @@ import type {
   EntityValue,
   DmxChannelMapping,
 } from "@artnet-bridge/protocol";
+import { computeDmxEnd } from "@artnet-bridge/protocol";
 import type { AppConfig, BridgeConfig } from "./config/ConfigSchema.js";
 import { ArtNetTrafficLogger } from "./ArtNetTrafficLogger.js";
 import { DmxMapper } from "./dmx/DmxMapper.js";
+import { UnmappedChannelLogger } from "./dmx/UnmappedChannelLogger.js";
+import { DmxProxy, type ProxyTargetStatus } from "./proxy/DmxProxy.js";
 import { RealtimeScheduler } from "./scheduler/RealtimeScheduler.js";
 import { LimitedScheduler } from "./scheduler/LimitedScheduler.js";
 
@@ -21,6 +24,7 @@ export interface RuntimeStatus {
     lastFrameTime?: number;
   };
   bridges: Record<string, BridgeRuntimeStatus>;
+  proxyTargets: ProxyTargetStatus[];
 }
 
 export interface EntityRuntimeStatus {
@@ -52,6 +56,9 @@ export class BridgeOrchestrator {
   private protocolBridges: ProtocolBridge[] = [];
   private entityIndex = new Map<string, Entity>();
   private dmxMapper?: DmxMapper;
+  private proxy?: DmxProxy;
+  private unmappedChannelLogger?: UnmappedChannelLogger;
+  private inputUniverses = new Set<number>();
   private realtimeSchedulers = new Map<string, RealtimeScheduler>();
   private limitedSchedulers = new Map<string, Map<string, LimitedScheduler>>();
   private readonly universeBuffers = new Map<number, Uint8Array>();
@@ -77,7 +84,8 @@ export class BridgeOrchestrator {
   private statsRealtimeChanges: Record<string, number> = {};
   private statsLimitedDispatches: Record<string, Record<string, number>> = {};
 
-  private readonly dmxHandler = (universe: number, data: Uint8Array): void => {
+  private readonly dmxHandler = (universe: number, data: Uint8Array, source: SourceInfo): void => {
+    if (this.proxy?.isOwnPacket(source)) return;
     this.handleDmx(universe, data);
   };
 
@@ -168,7 +176,7 @@ export class BridgeOrchestrator {
     this.dmxMapper = new DmxMapper(mappings);
     if (mappings.length === 0) {
       console.warn(
-        "[Bridge] No channel mappings configured — incoming DMX will be counted but not forwarded",
+        "[Bridge] No channel mappings configured — incoming DMX controls no bridge entities",
       );
     } else {
       const mappedUniverses = [...new Set(mappings.map((m) => m.universe))].sort((a, b) => a - b);
@@ -180,13 +188,19 @@ export class BridgeOrchestrator {
     // 4. Create schedulers per bridge
     this.createSchedulers();
 
-    // 5. Start ArtNet listener
+    // 5. Start proxy targets
+    this.proxy = new DmxProxy(this.config.proxyTargets);
+    await this.proxy.start();
+    this.unmappedChannelLogger = this.createUnmappedChannelLogger(this.proxy);
+
+    // 6. Start ArtNet listener
     // Report configured universes in ArtPollReply so controllers see what we listen on
-    const universes = [...new Set(this.config.bridges.map((b) => b.universe))].sort(
-      (a, b) => a - b,
-    );
+    this.inputUniverses = new Set([
+      ...this.config.bridges.map((b) => b.universe),
+      ...this.proxy.sourceChannels.keys(),
+    ]);
+    const universes = [...this.inputUniverses].sort((a, b) => a - b);
     this.artnet.setOutputUniverses(universes);
-    this.warnOnUnadvertisableUniverses(universes);
 
     await this.artnet.start();
     console.log(
@@ -207,13 +221,13 @@ export class BridgeOrchestrator {
     }, 5000);
     this.artnet.on("dmx", this.dmxHandler);
 
-    // 6. Start all schedulers
+    // 7. Start all schedulers
     for (const scheduler of this.realtimeSchedulers.values()) scheduler.start();
     for (const categoryMap of this.limitedSchedulers.values()) {
       for (const scheduler of categoryMap.values()) scheduler.start();
     }
 
-    // 7. Start stats interval
+    // 8. Start stats interval
     if (this.statsIntervalSec > 0) {
       this.statsIntervalTimer = setInterval(() => {
         this.logStats();
@@ -253,6 +267,10 @@ export class BridgeOrchestrator {
       console.error("[ArtNet] Stop error:", e);
     }
 
+    await this.proxy?.stop();
+    this.proxy = undefined;
+    this.unmappedChannelLogger = undefined;
+
     // Disconnect adapters
     for (const adapter of this.adapters) {
       try {
@@ -275,6 +293,7 @@ export class BridgeOrchestrator {
     this.universeBuffers.clear();
     this.seenUniverses.clear();
     this.seenPollSources.clear();
+    this.inputUniverses.clear();
   }
 
   getAdapters(): ProtocolAdapter[] {
@@ -349,31 +368,8 @@ export class BridgeOrchestrator {
         lastFrameTime: this.lastFrameTime,
       },
       bridges,
+      proxyTargets: this.proxy?.getStatus() ?? [],
     };
-  }
-
-  /**
-   * A single ArtPollReply carries one Net/SubSwitch pair and 4 ports, so it can
-   * only advertise 4 universes from one block of 16. Anything else is silently
-   * misreported to controllers that route by discovery.
-   */
-  private warnOnUnadvertisableUniverses(universes: number[]): void {
-    if (universes.length > 4) {
-      console.warn(
-        `[ArtNet] ${universes.length} universes configured but ArtPollReply advertises at most 4 — ` +
-          `${universes.slice(4).join(", ")} are not announced`,
-      );
-    }
-    const advertised = universes.slice(0, 4);
-    const block = advertised.length > 0 ? advertised[0] >> 4 : 0;
-    const outside = advertised.filter((u) => u >> 4 !== block);
-    if (outside.length > 0) {
-      console.warn(
-        `[ArtNet] Universes ${outside.join(", ")} are outside the block of 16 starting at ` +
-          `${block * 16} — ArtPollReply announces them with the wrong Port-Address; ` +
-          `controllers that route by discovery may not send them`,
-      );
-    }
   }
 
   private handleDmx(universe: number, data: Uint8Array): void {
@@ -386,10 +382,9 @@ export class BridgeOrchestrator {
     // Log first time we see a universe — including first few channel values for debugging
     if (!this.seenUniverses.has(universe)) {
       this.seenUniverses.add(universe);
-      const configured = this.config.bridges.some((b) => b.universe === universe);
-      const suffix = configured
+      const suffix = this.inputUniverses.has(universe)
         ? ""
-        : " — no bridge configured for this universe, data will be ignored";
+        : " — no bridge or proxy target configured for this universe, data will be ignored";
       console.log(
         `[ArtNet] First data on universe ${universe} (${data.length} bytes)${suffix} [ch1-8: ${[...data.subarray(0, 8)].join(" ")}]`,
       );
@@ -403,6 +398,9 @@ export class BridgeOrchestrator {
     }
     // Copy received data into the buffer (partial frames update only the channels they contain)
     buffer.set(data.subarray(0, Math.min(data.length, 512)));
+
+    this.proxy?.handleDmx(universe, buffer);
+    this.unmappedChannelLogger?.check(universe, buffer);
 
     // Extract values from the full buffer
     if (!this.dmxMapper) return;
@@ -424,6 +422,18 @@ export class BridgeOrchestrator {
         scheduler?.update(entityId, value);
       }
     }
+  }
+
+  /** Checks the universes that proxy targets read. Channels mapped to bridge entities count as used. */
+  private createUnmappedChannelLogger(proxy: DmxProxy): UnmappedChannelLogger {
+    const used = proxy.sourceChannels;
+    for (const bridge of this.config.bridges) {
+      const ranges = used.get(bridge.universe);
+      for (const mapping of bridge.channelMappings) {
+        ranges?.push({ start: mapping.dmxStart, end: computeDmxEnd(mapping) });
+      }
+    }
+    return new UnmappedChannelLogger(used);
   }
 
   private buildMappings(): Array<{
@@ -565,6 +575,10 @@ export class BridgeOrchestrator {
         const label = adapter ? `${adapter.type} ${bridgeId}` : bridgeId;
         parts.push(`${label}: ${bridgeParts.join(", ")}`);
       }
+    }
+
+    for (const target of this.proxy?.getStatus() ?? []) {
+      parts.push(`Proxy "${target.name}": ${target.framesSent} frames sent in total`);
     }
 
     console.log(`[Stats] ${parts.join(" | ")}`);

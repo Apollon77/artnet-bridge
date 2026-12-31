@@ -59,6 +59,25 @@ If the config file does not exist on first run, a default one is created.
         "entertainmentConfigId": "ent-area-uuid"
       }
     }
+  ],
+
+  "proxyTargets": [                     // Optional: forward DMX to other devices
+    {
+      "id": "stage-left",
+      "name": "Stage left node",
+      "protocol": "artnet",
+      "delivery": "unicast",
+      "address": "192.168.1.50",
+      "routes": [
+        {
+          "sourceUniverse": 0,          // Universe received by this bridge
+          "sourceStart": 101,
+          "targetUniverse": 0,          // Universe sent to the target
+          "targetStart": 1,
+          "targetEnd": 16
+        }
+      ]
+    }
   ]
 }
 ```
@@ -99,6 +118,43 @@ Each mapping assigns a contiguous block of DMX channels to a target entity.
 
 The end address is computed automatically: `dmxEnd = dmxStart + channelWidth - 1`.
 
+## Proxy Targets
+
+A proxy target is another Art-Net or sACN receiver that gets selected channels of the Art-Net data this bridge receives. sACN is supported as output only.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | string | yes | Unique identifier. For sACN the source CID is derived from it and the host name. If either changes, receivers see a new source |
+| `name` | string | no | Display name. sACN receivers see `ArtNet Bridge: <name>` |
+| `protocol` | string | yes | `"artnet"` or `"sacn"` |
+| `delivery` | string | yes | Art-Net: `"unicast"` or `"broadcast"`. sACN: `"unicast"` or `"multicast"` |
+| `address` | string | unicast | IPv4 address of the device. For `"broadcast"` optional, default `255.255.255.255` |
+| `port` | number | no | Default 6454 (Art-Net) or 5568 (sACN) |
+| `priority` | number | no | sACN only, 0-200, default 100 |
+| `interfaceAddress` | string | no | sACN multicast only: IPv4 address of the local network interface to send from. Set it when the machine has several networks |
+| `routes` | array | yes | Channel ranges to forward |
+
+Each route copies one range. The source range has the same length as the target range.
+
+| Field | Description |
+|-------|-------------|
+| `targetUniverse` | Universe sent to the target. Art-Net: 0-32767, sACN: 1-63999 |
+| `targetStart`, `targetEnd` | First and last channel in the target universe, 1-512 |
+| `sourceUniverse` | Art-Net universe received by this bridge, 0-based |
+| `sourceStart` | First channel in the source universe, 1-512 |
+
+Behavior:
+
+- A frame is sent when source data arrives, at most about 43 per second and universe. Unchanged data is repeated about once per second.
+- 10 seconds after the last source frame, sending stops, so the target can detect the signal loss. If several source universes feed one target universe, sending stops when all of them are silent. Until then the last values of a silent one are kept.
+- When sending starts, the first frame waits up to 1 second until every source universe has delivered data.
+- Art-Net 4 expects unicast. Use broadcast only for older devices that need it.
+- A frame always starts at channel 1 and ends at the highest routed channel (Art-Net: at the next even channel). Channels in between without a route are sent as 0, because a DMX frame has no gaps. If another controller sends to the same universe, these zeros can conflict with it.
+- Source channels without a route are not forwarded. If one has a value other than 0 and is not mapped to a bridge entity either, a warning is logged once per channel and start.
+- One source channel can feed several targets and also a bridge entity.
+- Source universes are announced to controllers in ArtPollReply together with the bridge universes.
+- Changes need a restart.
+
 ## Rate Limit Configuration
 
 Protocol adapters declare rate limits per category with a hard maximum and a default. Users can override the default but not exceed the maximum.
@@ -134,6 +190,11 @@ The following are validated at config save time and at startup:
 - `universe` must be >= 0
 - Each bridge must have a non-empty `id` and `protocol`
 - User rate limit overrides must be between 0 and the declared maximum
+- Proxy targets: unique `id`, valid IPv4 addresses, universes and channels within range
+- Proxy routes of one target must not overlap in the target universe
+- Two proxy targets must not send the same universe to the same address and port
+
+An invalid proxy target in a hand-edited file is skipped and the reason is shown in the log and the web UI. The bridge still starts, but no config change can be saved until the target is fixed or removed. Of two conflicting targets, the first one runs.
 
 ## Default Values
 

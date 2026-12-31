@@ -17,7 +17,7 @@ import { BridgeOrchestrator } from "../../src/BridgeOrchestrator.js";
 import { WebServer } from "../../src/web/WebServer.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 // --- Test helpers ---
 
@@ -154,6 +154,31 @@ describe("WebServer", () => {
     assert.ok(body.errors.length > 0);
   });
 
+  it("PUT /api/config saves valid proxy targets and rejects invalid ones", async () => {
+    const target = {
+      id: "p1",
+      protocol: "sacn",
+      delivery: "multicast",
+      routes: [
+        { targetUniverse: 1, targetStart: 1, targetEnd: 8, sourceUniverse: 0, sourceStart: 1 },
+      ],
+    };
+    const put = (proxyTargets: unknown): Promise<Response> =>
+      fetch(`${baseUrl}/api/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...makeTestConfig(), proxyTargets }),
+      });
+
+    assert.equal((await put([target])).status, 200);
+    assert.deepEqual(configManager.load().proxyTargets, [target]);
+
+    const rejected = await put([{ ...target, routes: undefined }]);
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).errors[0], /routes must be an array/);
+    assert.deepEqual(configManager.load().proxyTargets, [target], "file stays unchanged");
+  });
+
   it("GET /api/status returns status", async () => {
     const res = await fetch(`${baseUrl}/api/status`);
     assert.equal(res.status, 200);
@@ -174,6 +199,29 @@ describe("WebServer", () => {
   it("GET /api/bridges/:id/resources returns 404 for unknown bridge", async () => {
     const res = await fetch(`${baseUrl}/api/bridges/nonexistent/resources`);
     assert.equal(res.status, 404);
+  });
+
+  it("POST /api/bridges/pair reports an error if the config cannot be saved", async () => {
+    const pair = (host: string): Promise<Response> =>
+      fetch(`${baseUrl}/api/bridges/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: "stub", id: "x", host }),
+      });
+    assert.equal((await pair("10.0.0.1")).status, 200);
+
+    const saved = readFileSync(configManager.configPath, "utf-8");
+    writeFileSync(
+      configManager.configPath,
+      JSON.stringify({ ...makeTestConfig(), proxyTargets: "invalid" }),
+    );
+    try {
+      const res = await pair("10.0.0.2");
+      assert.equal(res.status, 500);
+      assert.match((await res.json()).error, /config was not saved/);
+    } finally {
+      writeFileSync(configManager.configPath, saved);
+    }
   });
 
   describe("POST /api/bridges/:id/test", () => {

@@ -13,6 +13,8 @@ import {
   serializePollReplyPacket,
 } from "./packets.js";
 
+const PORTS_PER_REPLY = 4;
+
 export interface ArtNetReceiverOptions {
   /** Address to bind to (default: "0.0.0.0") */
   bindAddress?: string;
@@ -24,7 +26,7 @@ export interface ArtNetReceiverOptions {
   shortName?: string;
   /** Long name for OpPollReply (default: "ArtNet Bridge", max 63 chars) */
   longName?: string;
-  /** Output universes to report in OpPollReply (up to 4 ports) */
+  /** Output universes to report in OpPollReply */
   outputUniverses?: number[];
 }
 
@@ -34,15 +36,14 @@ export interface SourceInfo {
 }
 
 export interface ArtNetReceiverEvents {
-  dmx: [universe: number, data: Uint8Array];
+  dmx: [universe: number, data: Uint8Array, source: SourceInfo];
   poll: [info: SourceInfo];
   packet: [packet: ArtNetPacket, rinfo: SourceInfo];
   /** A datagram that could not be parsed as a supported Art-Net packet. */
   unparsed: [data: Buffer, rinfo: SourceInfo, reason: string];
   /**
-   * An OpPollReply was sent in response to an OpPoll. `universes` are the
-   * Port-Addresses actually encoded in the reply, which can differ from the
-   * configured ones (see {@link ArtNetReceiver.setOutputUniverses}).
+   * An OpPoll was answered. `universes` are the Port-Addresses announced by all
+   * OpPollReply packets of this answer.
    */
   pollReply: [target: SourceInfo, universes: number[], broadcast: boolean];
   error: [error: Error];
@@ -85,6 +86,21 @@ function getLocalIpAddress(): readonly [number, number, number, number] {
   return [0, 0, 0, 0] as const;
 }
 
+/**
+ * Split universes into pages that fit one OpPollReply: at most 4 ports, all with
+ * the same Net and SubSwitch. Without universes, the node still answers with one
+ * empty page.
+ */
+function groupIntoPages(universes: number[]): number[][] {
+  const pages = new Array<number[]>();
+  for (const universe of universes) {
+    const page = pages.find((p) => p.length < PORTS_PER_REPLY && p[0] >> 4 === universe >> 4);
+    if (page) page.push(universe);
+    else pages.push([universe]);
+  }
+  return pages.length > 0 ? pages : [[]];
+}
+
 export class ArtNetReceiver extends (EventEmitter as new () => EventEmitter & TypedEmitter) {
   private readonly bindAddress: string;
   private readonly port: number;
@@ -111,13 +127,11 @@ export class ArtNetReceiver extends (EventEmitter as new () => EventEmitter & Ty
   /**
    * Update the output universes reported in OpPollReply (can be called at runtime).
    *
-   * Only the first 4 are reported, and because a single OpPollReply carries one
-   * Net/SubSwitch pair, universes outside the first universe's block of 16 are
-   * advertised with the wrong Port-Address. Use {@link ArtNetReceiver.pollReply}
-   * event's `universes` to see what a reply really claims.
+   * One OpPollReply holds at most 4 universes from one block of 16, so a poll is
+   * answered with several packets if necessary.
    */
   setOutputUniverses(universes: number[]): void {
-    this.outputUniverses = universes.slice(0, 4); // ArtNet supports max 4 ports per node
+    this.outputUniverses = [...universes];
   }
 
   /** Bind the UDP socket and start listening for Art-Net packets. */
@@ -148,14 +162,14 @@ export class ArtNetReceiver extends (EventEmitter as new () => EventEmitter & Ty
 
       switch (packet.opcode) {
         case 0x5000:
-          this.emit("dmx", packet.universe, packet.data);
+          this.emit("dmx", packet.universe, packet.data, source);
           break;
         case 0x2000:
           this.emit("poll", source);
           if (this.autoReplyToPoll && this.socket) {
             // Per Art-Net spec, PollReply is sent to the Art-Net port (6454),
             // broadcast on the local network (or unicast to the sender's IP on port 6454)
-            const sent = this.sendPollReply(rinfo.address, ARTNET_PORT);
+            const sent = this.sendPollReplies(rinfo.address, ARTNET_PORT);
             this.emit(
               "pollReply",
               { address: rinfo.address, port: ARTNET_PORT },
@@ -177,77 +191,60 @@ export class ArtNetReceiver extends (EventEmitter as new () => EventEmitter & Ty
   }
 
   /**
-   * Send an OpPollReply to the given address on the Art-Net port.
-   * Returns the Port-Addresses the reply actually advertises plus whether the
-   * additional broadcast copy went out.
+   * Send one OpPollReply per page of ports to the given address and as broadcast.
+   * Returns the announced Port-Addresses plus whether the broadcast copies went out.
    */
-  private sendPollReply(
+  private sendPollReplies(
     address: string,
     port: number,
   ): { advertisedUniverses: number[]; broadcast: boolean } {
-    const ipParts = getLocalIpAddress();
-    const numPorts = Math.min(this.outputUniverses.length, 4);
+    const pages = groupIntoPages(this.outputUniverses);
+    const ipAddress = getLocalIpAddress();
+    let broadcast = true;
+    for (const [index, universes] of pages.entries()) {
+      const reply = this.createPollReply(universes, ipAddress, index + 1);
+      this.socket?.send(reply, 0, reply.length, port, address);
+      try {
+        this.socket?.setBroadcast(true);
+        this.socket?.send(reply, 0, reply.length, port, "255.255.255.255");
+      } catch {
+        // Broadcast may not be available on all interfaces
+        broadcast = false;
+      }
+    }
+    return { advertisedUniverses: pages.flat(), broadcast };
+  }
 
-    // Port types: each port is output (bit 7 = output capable)
-    const portTypes: readonly [number, number, number, number] = [
-      numPorts > 0 ? 0x80 : 0, // port 0: output capable
-      numPorts > 1 ? 0x80 : 0,
-      numPorts > 2 ? 0x80 : 0,
-      numPorts > 3 ? 0x80 : 0,
-    ];
+  /** @param universes - at most 4 universes that share Net and SubSwitch */
+  private createPollReply(
+    universes: number[],
+    ipAddress: readonly [number, number, number, number],
+    bindIndex: number,
+  ): Buffer {
+    const forEachPort = (
+      value: (universe: number) => number,
+    ): readonly [number, number, number, number] => {
+      const port = (i: number): number => (i < universes.length ? value(universes[i]) : 0);
+      return [port(0), port(1), port(2), port(3)];
+    };
+    const portAddress = universes[0] ?? 0;
 
-    // swOut: bits 3-0 of the Port-Address per port (bits 7-4 live in SubSwitch)
-    const swOut: readonly [number, number, number, number] = [
-      this.outputUniverses[0] !== undefined ? this.outputUniverses[0] & 0x0f : 0,
-      this.outputUniverses[1] !== undefined ? this.outputUniverses[1] & 0x0f : 0,
-      this.outputUniverses[2] !== undefined ? this.outputUniverses[2] & 0x0f : 0,
-      this.outputUniverses[3] !== undefined ? this.outputUniverses[3] & 0x0f : 0,
-    ];
-
-    // Net and subnet from the first universe (simplified — all ports share net/sub)
-    const firstUniverse = this.outputUniverses[0] ?? 0;
-    const netSwitch = (firstUniverse >> 8) & 0x7f;
-    const subSwitch = (firstUniverse >> 4) & 0x0f;
-
-    // GoodOutputA: bit 7 = data being transmitted
-    const goodOutputA: readonly [number, number, number, number] = [
-      numPorts > 0 ? 0x80 : 0,
-      numPorts > 1 ? 0x80 : 0,
-      numPorts > 2 ? 0x80 : 0,
-      numPorts > 3 ? 0x80 : 0,
-    ];
-
-    const reply = serializePollReplyPacket({
-      ipAddress: ipParts,
+    return serializePollReplyPacket({
+      ipAddress,
+      bindIp: ipAddress,
+      bindIndex,
       shortName: this.shortName,
       longName: this.longName,
-      numPorts,
-      portTypes,
-      goodOutputA,
-      swOut,
-      netSwitch,
-      subSwitch,
+      numPorts: universes.length,
+      portTypes: forEachPort(() => 0x80), // Output capable
+      goodOutputA: forEachPort(() => 0x80), // Data being transmitted
+      swOut: forEachPort((universe) => universe & 0x0f),
+      netSwitch: (portAddress >> 8) & 0x7f,
+      subSwitch: (portAddress >> 4) & 0x0f,
       style: 0x00, // StNode
       status1: 0xd0, // Indicators normal, Port-Address programming authority = network
       status2: 0x08, // Status2 bit 3: supports 15-bit Port-Address (Art-Net 3/4)
     });
-    this.socket?.send(reply, 0, reply.length, port, address);
-
-    let broadcast = false;
-    try {
-      this.socket?.setBroadcast(true);
-      this.socket?.send(reply, 0, reply.length, port, "255.255.255.255");
-      broadcast = true;
-    } catch {
-      // Broadcast may not be available on all interfaces
-    }
-
-    const advertisedUniverses = new Array<number>();
-    for (let i = 0; i < numPorts; i++) {
-      advertisedUniverses.push((netSwitch << 8) | (subSwitch << 4) | swOut[i]);
-    }
-
-    return { advertisedUniverses, broadcast };
   }
 
   /** Close the UDP socket and stop receiving. */

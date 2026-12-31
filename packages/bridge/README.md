@@ -9,6 +9,7 @@ Currently supports **Philips Hue** with both realtime entertainment streaming an
 - **Realtime entertainment streaming** -- DTLS streaming to Hue Entertainment areas at 50Hz for synchronized, lag-free light control
 - **Standard API control** -- rate-limited REST API for individual lights, groups (rooms/zones), and scene activation
 - **Multi-bridge support** -- connect multiple Hue bridges simultaneously, each with their own ArtNet universe
+- **Art-Net and sACN proxy** -- forward selected channel ranges to other Art-Net (unicast, broadcast) or sACN (unicast, multicast) devices. See [Proxy Targets](../../docs/configuration.md#proxy-targets)
 - **Web UI** -- browser-based dashboard for configuration, channel mapping, live status monitoring, and debug controls
 - **Partial frame support** -- accumulates partial DMX frames per universe, so controllers that send only changed channels work correctly alongside full-frame controllers
 - **Extensible** -- protocol adapter interface for adding new lighting protocols (Matter, etc.)
@@ -96,7 +97,7 @@ Open `http://localhost:8080` in your browser:
 - **Show Details** -- live per-entity RGB values and dimmer %, rate limit usage, streaming stats, test controls with entity selection
 - **Channel Mapping** -- assign DMX addresses to lights/groups/scenes, auto-map, validation with overlap warnings
 - **Hue Configuration** (`/protocol/hue/`) -- entertainment area selection, browse lights/rooms/zones/scenes with IDs
-- **Config panel** -- discover bridges, pair, edit basic settings
+- **Config panel** -- discover bridges, pair, edit basic settings and proxy targets
 
 ## DMX Channel Modes
 

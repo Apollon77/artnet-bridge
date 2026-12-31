@@ -48,7 +48,7 @@ await receiver.stop();
 
 | Event | Arguments | Description |
 |-------|-----------|-------------|
-| `dmx` | `(universe: number, data: Uint8Array)` | DMX data received |
+| `dmx` | `(universe: number, data: Uint8Array, source: { address, port })` | DMX data received |
 | `poll` | `(info: { address, port })` | ArtPoll received |
 | `packet` | `(packet: ArtNetPacket, rinfo)` | Any valid Art-Net packet |
 | `error` | `(error: Error)` | Socket error |
@@ -63,6 +63,7 @@ import { ArtNetSender } from "@artnet-bridge/artnet";
 const sender = new ArtNetSender({
   targetAddress: "255.255.255.255",  // default (broadcast)
   port: 6454,                        // default
+  // onError: (err) => {},           // default: log to console
 });
 
 // Send DMX data
@@ -82,8 +83,9 @@ sender.close();
 
 | Method | Description |
 |--------|-------------|
-| `sendDmx(universe, data, sequence?)` | Send an OpOutput packet. Sequence 0 = disabled. |
+| `sendDmx(universe, data, sequence?, callback?)` | Send an OpOutput packet. Sequence 0 = disabled. The callback gets the send error or `null`. |
 | `sendPoll()` | Send an OpPoll packet |
+| `localPort` | Local port the packets are sent from, once `waitReady()` has resolved |
 | `close()` | Close the UDP socket |
 
 ## Low-Level Packet Functions

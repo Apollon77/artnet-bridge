@@ -9,6 +9,7 @@ packages/
   tools/          @artnet-bridge/tools      (private) Build tooling, tsconfig hierarchy, esbuild+tsc
   protocol/       @artnet-bridge/protocol   Base types & interfaces (Entity, ProtocolAdapter, etc.)
   artnet/         @artnet-bridge/artnet     ArtNet UDP receiver/sender, packet parser/serializer
+  sacn/           @artnet-bridge/sacn       sACN (E1.31) sender, packet serializer
   protocol-hue/   @artnet-bridge/protocol-hue  Hue adapter: CLIP v2 REST, DTLS entertainment, discovery, pairing
   bridge/         artnet-bridge             Main package: orchestrator, schedulers, DMX mapper, web UI, CLI
 ```
@@ -16,9 +17,10 @@ packages/
 Dependency graph:
 
 ```
-bridge --> artnet, protocol, protocol-hue
+bridge --> artnet, sacn, protocol, protocol-hue
 protocol-hue --> protocol
 artnet --> (none)
+sacn --> (none)
 protocol --> (none)
 tools --> (standalone, provides build scripts)
 ```
@@ -194,6 +196,7 @@ All locations that must be updated:
 - `packages/protocol-hue/AGENT.md` -- Hue-specific protocol knowledge (entertainment streaming, REST API quirks, color conversion, DTLS workarounds)
 - `packages/artnet/AGENT.md` -- ArtNet protocol details (packet format, universe addressing, PollReply)
 - `packages/bridge/AGENT.md` -- Orchestrator startup, shutdown, DMX dispatch flow, config schema, web UI
+- `packages/bridge/src/proxy/AGENT.md` -- Forwarding to other Art-Net / sACN receivers
 - `packages/protocol/AGENT.md` -- Base types, adding new value types and channel modes
 
 ## Git workflow

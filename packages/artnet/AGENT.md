@@ -60,7 +60,7 @@ Tail-end offsets are easy to get wrong (verified against `docs/art-net.pdf`, fie
 
 - Art-Net universe is **0-based**, 15-bit (0-32767)
 - `MAX_PORT_ADDRESS = 0x7FFF`
-- Up to 4 output ports per node (Art-Net spec limit)
+- One OpPollReply holds at most 4 ports, and all of them share Net and SubSwitch (one block of 16 universes). The receiver answers a poll with one reply per such page, numbered with BindIndex
 - The receiver reports configured output universes via `setOutputUniverses()`
 
 ## Partial frames

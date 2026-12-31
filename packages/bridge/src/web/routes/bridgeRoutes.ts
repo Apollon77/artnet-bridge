@@ -62,7 +62,14 @@ export function createBridgeRoutes(
 
       // Auto-save pairing credentials to config
       if (result.success && result.connection && configManager) {
-        savePairingToConfig(configManager, body.host, body.protocol, result.connection);
+        try {
+          savePairingToConfig(configManager, body.host, body.protocol, result.connection);
+        } catch (err) {
+          console.error("Error saving pairing:", err);
+          const reason = err instanceof Error ? err.message : String(err);
+          res.status(500).json({ error: `Paired, but the config was not saved. ${reason}` });
+          return;
+        }
       }
 
       res.json(result);
@@ -208,28 +215,24 @@ function savePairingToConfig(
   protocol: string,
   connection: Record<string, unknown>,
 ): void {
-  try {
-    const config = configManager.load();
-    const bridgeId = `${protocol}-${host.replace(/\./g, "-")}`;
+  const config = configManager.load();
+  const bridgeId = `${protocol}-${host.replace(/\./g, "-")}`;
 
-    // Don't duplicate if already exists
-    if (config.bridges.some((b) => b.id === bridgeId)) {
-      return;
-    }
-
-    const newBridge: BridgeConfig = {
-      id: bridgeId,
-      name: `${protocol} @ ${host}`,
-      protocol,
-      connection,
-      universe: 0,
-      channelMappings: [],
-    };
-    config.bridges.push(newBridge);
-    configManager.save(config);
-  } catch {
-    // Best-effort save — don't fail the pairing response
+  // Don't duplicate if already exists
+  if (config.bridges.some((b) => b.id === bridgeId)) {
+    return;
   }
+
+  const newBridge: BridgeConfig = {
+    id: bridgeId,
+    name: `${protocol} @ ${host}`,
+    protocol,
+    connection,
+    universe: 0,
+    channelMappings: [],
+  };
+  config.bridges.push(newBridge);
+  configManager.save(config);
 }
 
 function hasStringProp<K extends string>(obj: object, key: K): obj is object & Record<K, string> {
