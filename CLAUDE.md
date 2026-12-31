@@ -4,6 +4,7 @@ TypeScript ESM-only monorepo. Node >= 22.13.0. Build: esbuild + tsc. Lint: oxlin
 
 ## Packages
 - `packages/artnet` — ArtNet/DMX UDP receiver
+- `packages/sacn` — sACN (E1.31) sender
 - `packages/protocol` — base protocol types
 - `packages/protocol-hue` — Hue adapter (Entertainment API + REST)
 - `packages/bridge` — main app, web UI, config, orchestration

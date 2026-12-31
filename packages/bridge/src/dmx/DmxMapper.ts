@@ -6,6 +6,14 @@ import type {
 } from "@artnet-bridge/protocol";
 import { channelWidth } from "@artnet-bridge/protocol";
 
+/** A configured channel mapping whose entity exists on the bridge */
+export interface BridgeMapping {
+  bridgeId: string;
+  universe: number;
+  entity: Entity;
+  mapping: DmxChannelMapping;
+}
+
 interface MappedEntity {
   bridgeId: string;
   entityId: string;
@@ -23,14 +31,7 @@ export class DmxMapper {
   /** Key: universe number -> list of mapped entities on that universe */
   private readonly universeMap: Map<number, MappedEntity[]>;
 
-  constructor(
-    bridgeMappings: Array<{
-      bridgeId: string;
-      universe: number;
-      entity: Entity;
-      mapping: DmxChannelMapping;
-    }>,
-  ) {
+  constructor(bridgeMappings: BridgeMapping[]) {
     this.universeMap = new Map();
     for (const m of bridgeMappings) {
       const list = this.universeMap.get(m.universe) ?? [];

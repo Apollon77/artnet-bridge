@@ -6,6 +6,12 @@ const $ = (sel) => document.querySelector(sel);
 /** Currently loaded config from /api/config */
 let config = null;
 
+/** JSON of the Art-Net settings in the config that the form fields started from */
+let artnetBaseline = JSON.stringify(artnetSettings({}));
+
+/** Per open channel mapping editor: returns true if it has unsaved changes */
+const unsavedMappingChecks = new Map();
+
 /** Active WebSocket connections per bridge detail panel */
 const wsConnections = new Map();
 
@@ -24,17 +30,49 @@ function escapeHtml(s) {
   );
 }
 
-async function api(method, url, body) {
+async function api(method, url, body, signal) {
+  return (await request(method, url, body, signal)).json;
+}
+
+async function request(method, url, body, signal, headers) {
   const res = await fetch(url, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: body ? { "Content-Type": "application/json", ...headers } : headers,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
-  const json = await res.json().catch(() => ({}));
+  const json = await res.json().catch((e) => {
+    if (signal?.aborted) throw e;
+    return {};
+  });
   if (!res.ok) {
-    throw new Error(json.error || json.errors?.join(", ") || `${method} ${url} failed`);
+    const error = new Error(json.error || json.errors?.join(", ") || `${method} ${url} failed`);
+    error.status = res.status;
+    throw error;
   }
-  return json;
+  return { json, headers: res.headers };
+}
+
+const SAVE_ATTEMPTS = 3;
+
+/**
+ * Change the saved config and return it. Pairing, the CLI and other tabs write the config too, so
+ * `change` is applied to the current state, and again if someone else saved at the same moment.
+ *
+ * @param change - edits the given config. May run several times. Throws to cancel the save.
+ */
+async function updateConfig(change, signal) {
+  for (let attempt = 1; ; attempt++) {
+    const { json: fresh, headers } = await request("GET", "/api/config", undefined, signal);
+    change(fresh);
+    try {
+      const revision = headers.get("X-Config-Revision");
+      await request("PUT", "/api/config", fresh, signal, { "X-Config-Revision": revision });
+      return fresh;
+    } catch (e) {
+      if (e.status !== 409 || attempt === SAVE_ATTEMPTS) throw e;
+    }
+  }
 }
 
 function toast(el, kind, msg) {
@@ -108,23 +146,37 @@ function btn(text, cls, handler) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   $("#btnConfig").addEventListener("click", toggleConfigPanel);
-  $("#btnRefresh").addEventListener("click", refresh);
+  $("#btnRefresh").addEventListener("click", () => {
+    const unsaved = [];
+    if (hasUnsavedConfigChanges()) unsaved.push("the config panel");
+    if ([...unsavedMappingChecks.values()].some((check) => check())) unsaved.push("the channel mapping");
+    if (unsaved.length && !confirm("Discard unsaved changes in " + unsaved.join(" and ") + "?")) return;
+    refresh();
+  });
   $("#btnDiscover").addEventListener("click", discover);
   $("#btnPair").addEventListener("click", pair);
+  // Leaving a field can add a warning that moves the button, and the browser then drops the click
+  $("#btnSaveConfig").addEventListener("mousedown", (e) => e.preventDefault());
   $("#btnSaveConfig").addEventListener("click", saveConfig);
+  $("#btnAddArtnetTarget").addEventListener("click", () => addProxyTarget("artnet"));
+  $("#btnAddSacnTarget").addEventListener("click", () => addProxyTarget("sacn"));
 
   await refresh();
   startStatusPolling();
 });
 
 async function refresh() {
+  setConfigPanelLocked(true);
   try {
-    config = await api("GET", "/api/config");
+    config = await api("GET", "/api/config", undefined, AbortSignal.timeout(CONFIG_TIMEOUT_MS));
     renderBridgeCards();
     renderConfigPanel();
+    $("#saveStatus").textContent = "";
     updateGlobalStatus(true);
   } catch {
     updateGlobalStatus(false);
+  } finally {
+    setConfigPanelLocked(false);
   }
 }
 
@@ -162,6 +214,7 @@ async function renderBridgeCards() {
   }
 
   root.textContent = "";
+  unsavedMappingChecks.clear();
 
   for (const bridge of config.bridges) {
     const bs = status?.bridges?.[bridge.id];
@@ -232,6 +285,7 @@ async function renderBridgeCards() {
       if (isOpen) {
         mappingDiv.classList.remove("open");
         mappingDiv.textContent = "";
+        unsavedMappingChecks.delete(bridge.id);
         mappingBtn.textContent = "Channel Mapping";
       } else {
         mappingDiv.classList.add("open");
@@ -694,9 +748,11 @@ function startStatusPolling() {
       const status = await api("GET", "/api/status");
       updateGlobalStatus(true);
       renderArtnetStatus(status.artnet);
+      renderProxyStatus(status.proxyTargets);
     } catch {
       updateGlobalStatus(false);
       renderArtnetStatus(null);
+      renderProxyStatus(null);
     }
   };
   tick();
@@ -753,9 +809,12 @@ function toggleConfigPanel() {
 
 function renderConfigPanel() {
   if (!config) return;
-  $("#cfgArtnetBind").value = config.artnet?.bindAddress || "0.0.0.0";
-  $("#cfgArtnetPort").value = config.artnet?.port || 6454;
+  const artnet = artnetSettings(config.artnet);
+  $("#cfgArtnetBind").value = artnet.bindAddress;
+  $("#cfgArtnetPort").value = artnet.port;
+  artnetBaseline = savedArtnetSettings(config);
   renderBridgeConfigList();
+  resetProxyDraft();
 }
 
 function renderBridgeConfigList() {
@@ -904,15 +963,82 @@ async function pair() {
 
 // ── Save config ──────────────────────────────────────────────────────────
 
+const CONFIG_TIMEOUT_MS = 10_000;
+
+function artnetSettings(source) {
+  return { bindAddress: source?.bindAddress || "0.0.0.0", port: Number(source?.port) || 6454 };
+}
+
+/** Values as they are in the file, so that replacing an invalid one counts as an edit */
+function savedArtnetSettings(source) {
+  return JSON.stringify({ bindAddress: source.artnet?.bindAddress, port: source.artnet?.port });
+}
+
+function editedArtnetSettings() {
+  return artnetSettings({
+    bindAddress: $("#cfgArtnetBind").value.trim(),
+    port: $("#cfgArtnetPort").value,
+  });
+}
+
+function hasUnsavedConfigChanges() {
+  return (
+    JSON.stringify(editedArtnetSettings()) !== artnetBaseline ||
+    hasUnsavedProxyChanges() ||
+    hasPendingChannelRanges()
+  );
+}
+
+/**
+ * True if the edited section has to be written. All values are JSON. Throws if someone else
+ * changed the section since it was loaded.
+ */
+function isSectionEdited(name, baseline, edited, fresh) {
+  if (edited === baseline) return false;
+  if (fresh !== baseline && fresh !== edited) {
+    throw new Error(
+      `Not saved: the ${name} were changed elsewhere. Press Refresh to load them and repeat your changes.`,
+    );
+  }
+  return true;
+}
+
+function applyArtnetSettings(freshConfig) {
+  const edited = editedArtnetSettings();
+  const fresh = savedArtnetSettings(freshConfig);
+  if (isSectionEdited("ArtNet settings", artnetBaseline, JSON.stringify(edited), fresh)) {
+    freshConfig.artnet = { ...freshConfig.artnet, ...edited };
+  }
+}
+
+/** Locked while the config is loaded or saved: the panel is rebuilt afterwards, which discards edits. */
+function setConfigPanelLocked(locked) {
+  $("#configPanel").inert = locked;
+  $("#btnRefresh").disabled = locked;
+}
+
 async function saveConfig() {
   const status = $("#saveStatus");
+  const signal = AbortSignal.timeout(CONFIG_TIMEOUT_MS);
+  document.activeElement?.blur(); // Fields update the draft when they lose focus
+  setConfigPanelLocked(true);
+  status.textContent = "Saving...";
   try {
-    config.artnet.bindAddress = $("#cfgArtnetBind").value || "0.0.0.0";
-    config.artnet.port = Number($("#cfgArtnetPort").value) || 6454;
-    await api("PUT", "/api/config", config);
+    if (!config) throw new Error("Not saved: the config could not be loaded. Press Refresh.");
+    config = await updateConfig((fresh) => {
+      applyArtnetSettings(fresh);
+      applyProxyDraft(fresh);
+    }, signal);
+    renderConfigPanel();
     toast(status, "ok", "Saved. Restart the bridge to apply changes.");
   } catch (e) {
-    toast(status, "err", e.message);
+    const message = signal.aborted
+      ? "The bridge did not answer, so it is unknown if the config was saved. Save again."
+      : e.message;
+    toast(status, "err", message);
+  } finally {
+    setConfigPanelLocked(false);
+    if (document.activeElement === document.body) $("#btnSaveConfig").focus();
   }
 }
 
@@ -1002,6 +1128,11 @@ function renderMappingEditor(bridgeId) {
     });
   }
 
+  var savedMappingState = JSON.stringify(mappingState);
+  unsavedMappingChecks.set(bridgeId, function () {
+    return JSON.stringify(mappingState) !== savedMappingState;
+  });
+
   // Build the UI
   root.textContent = "";
   root.appendChild(el("strong", null, "Channel Mapping"));
@@ -1072,21 +1203,6 @@ function renderMappingEditor(bridgeId) {
     saveStatusEl.textContent = "";
     saveStatusEl.className = "mapping-success";
     try {
-      // Re-read config to avoid stale data
-      var freshConfig = await api("GET", "/api/config");
-      var bridgeIdx = -1;
-      for (var i = 0; i < freshConfig.bridges.length; i++) {
-        if (freshConfig.bridges[i].id === bridgeId) {
-          bridgeIdx = i;
-          break;
-        }
-      }
-      if (bridgeIdx === -1) {
-        saveStatusEl.className = "mapping-error";
-        saveStatusEl.textContent = "Bridge not found in config.";
-        return;
-      }
-
       // Build channelMappings from state
       var newMappings = [];
       for (var i = 0; i < mappingState.length; i++) {
@@ -1101,9 +1217,13 @@ function renderMappingEditor(bridgeId) {
         }
       }
 
-      freshConfig.bridges[bridgeIdx].channelMappings = newMappings;
-      await api("PUT", "/api/config", freshConfig);
-      config = freshConfig; // update local cache
+      var submittedState = JSON.stringify(mappingState);
+      config = await updateConfig(function (fresh) {
+        var bridge = fresh.bridges.find(function (b) { return b.id === bridgeId; });
+        if (!bridge) throw new Error("Bridge not found in config.");
+        bridge.channelMappings = newMappings;
+      });
+      savedMappingState = submittedState;
       saveStatusEl.textContent = "Saved \u2713 Restart the bridge to apply changes.";
 
       // Reload entities to update DMX column

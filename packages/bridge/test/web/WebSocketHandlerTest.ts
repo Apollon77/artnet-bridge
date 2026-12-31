@@ -11,6 +11,7 @@ class StubOrchestrator {
   status: RuntimeStatus = {
     artnet: { running: true, frameCount: 0, frameCounts: {} },
     bridges: {},
+    proxyTargets: [],
   };
 
   getStatus(): RuntimeStatus {

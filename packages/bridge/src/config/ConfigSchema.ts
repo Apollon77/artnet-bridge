@@ -1,5 +1,6 @@
 import type { DmxChannelMapping } from "@artnet-bridge/protocol";
 import { validateMappings } from "@artnet-bridge/protocol";
+import { type ProxyTargetConfig, validateProxyTargets } from "./ProxyConfig.js";
 
 export interface AppConfig {
   version: number;
@@ -12,6 +13,8 @@ export interface AppConfig {
     enabled: boolean;
   };
   bridges: BridgeConfig[];
+  /** Other Art-Net or sACN receivers that get parts of the received DMX data */
+  proxyTargets?: ProxyTargetConfig[];
 }
 
 export interface BridgeConfig {
@@ -97,6 +100,8 @@ export function validateConfig(config: AppConfig): string[] {
       }
     }
   }
+
+  errors.push(...validateProxyTargets(config.proxyTargets));
 
   return errors;
 }

@@ -4,6 +4,7 @@
     "type": "module",
     "workspaces": [
         "packages/artnet",
+        "packages/sacn",
         "packages/protocol",
         "packages/protocol-hue",
         "packages/bridge"

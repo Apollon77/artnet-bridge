@@ -1,13 +1,22 @@
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import type { ConfigManager } from "../../config/ConfigManager.js";
 import type { AppConfig } from "../../config/ConfigSchema.js";
 
+/** Not `ETag` and `If-Match`, because reverse proxies change an `ETag` when they compress */
+const REVISION_HEADER = "X-Config-Revision";
+
+/**
+ * GET returns the config with its revision in `X-Config-Revision`. PUT replaces the whole config.
+ * If it has the same header, it fails with status 409 if the config was changed since that GET.
+ */
 export function createConfigRoutes(configManager: ConfigManager): Router {
   const router = Router();
 
   router.get("/", async (_req, res) => {
     try {
       const config = configManager.load();
+      res.set(REVISION_HEADER, configRevision(config));
       res.json(config);
     } catch (err) {
       console.error("Error loading config:", err);
@@ -33,6 +42,12 @@ export function createConfigRoutes(configManager: ConfigManager): Router {
         return;
       }
 
+      const expected = req.get(REVISION_HEADER);
+      if (expected !== undefined && expected !== configRevision(configManager.load())) {
+        res.status(409).json({ error: "Not saved: the config was changed in the meantime." });
+        return;
+      }
+
       configManager.save(config);
       res.json({ success: true });
     } catch (err) {
@@ -42,6 +57,10 @@ export function createConfigRoutes(configManager: ConfigManager): Router {
   });
 
   return router;
+}
+
+function configRevision(config: AppConfig): string {
+  return createHash("sha256").update(JSON.stringify(config)).digest("hex");
 }
 
 /**

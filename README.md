@@ -2,7 +2,7 @@
 
 ArtNet/DMX bridge to IoT lighting protocols. Control your smart lights from any ArtNet-compatible lighting console or software.
 
-Currently supports **Philips Hue** with both realtime entertainment streaming and standard REST API control. Extensible to other protocols.
+Currently supports **Philips Hue** with both realtime entertainment streaming and standard REST API control. Extensible to other protocols. It can also forward selected channels to other **Art-Net** and **sACN** devices.
 
 **For installation and usage instructions, see the [artnet-bridge package README](packages/bridge/README.md).**
 
@@ -19,13 +19,14 @@ Then open `http://localhost:8080` to configure channel mappings and monitor live
 
 ## Monorepo Structure
 
-This project is organized as an npm workspaces monorepo with 5 packages:
+This project is organized as an npm workspaces monorepo with 6 packages:
 
 ```
 packages/
   bridge/             artnet-bridge                Main application (user-facing)
   protocol-hue/       @artnet-bridge/protocol-hue  Philips Hue adapter
   artnet/             @artnet-bridge/artnet        ArtNet UDP protocol (0 external deps)
+  sacn/               @artnet-bridge/sacn          sACN (E1.31) sender (0 external deps)
   protocol/           @artnet-bridge/protocol      Base types and interfaces (0 deps)
   tools/              @artnet-bridge/tools         Build tooling (internal, not published)
 ```
@@ -35,6 +36,7 @@ packages/
 ```
 artnet-bridge
   +-- @artnet-bridge/artnet
+  +-- @artnet-bridge/sacn
   +-- @artnet-bridge/protocol
   +-- @artnet-bridge/protocol-hue
   |     +-- @artnet-bridge/protocol
@@ -49,6 +51,7 @@ artnet-bridge
 | [artnet-bridge](packages/bridge/README.md) | Main app: CLI, web UI, config, orchestration, rate-limited dispatch |
 | [@artnet-bridge/protocol-hue](packages/protocol-hue/README.md) | Hue adapter: CLIP v2 client, DTLS streaming, discovery, pairing |
 | [@artnet-bridge/artnet](packages/artnet/README.md) | ArtNet protocol: own UDP receiver/sender from the Art-Net 4 spec |
+| [@artnet-bridge/sacn](packages/sacn/README.md) | sACN (E1.31) sender for proxy targets |
 | [@artnet-bridge/protocol](packages/protocol/README.md) | Base types: ProtocolAdapter interface, Entity model, DMX mapping |
 
 ## Documentation

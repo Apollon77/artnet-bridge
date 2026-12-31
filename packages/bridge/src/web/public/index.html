@@ -92,6 +92,23 @@
             </div>
           </div>
 
+          <div class="divider"></div>
+
+          <div class="panel">
+            <div class="panel-title">Proxy targets</div>
+            <div class="panel-body">
+              <div class="muted">
+                Forward received Art-Net channels to other Art-Net or sACN devices. Channels of a
+                target universe that are not listed here are sent as 0 up to the highest listed one.
+              </div>
+              <div id="proxyConfigs" class="list" style="margin: 10px 0"></div>
+              <div class="row">
+                <button id="btnAddArtnetTarget" class="btn">Add Art-Net target</button>
+                <button id="btnAddSacnTarget" class="btn">Add sACN target</button>
+              </div>
+            </div>
+          </div>
+
           <div class="row" style="margin-top: 14px">
             <button id="btnSaveConfig" class="btn primary">Save config</button>
             <span id="saveStatus" class="muted"></span>
@@ -105,6 +122,11 @@
           </div>
         </section>
 
+        <section id="proxySection" class="card" hidden>
+          <h2>Proxy targets</h2>
+          <div id="proxyStatus" class="list"></div>
+        </section>
+
         <!-- ArtNet status footer -->
         <section class="card artnet-footer">
           <h2>ArtNet</h2>
@@ -114,5 +136,6 @@
     </div>
 
     <script src="/app.js"></script>
+    <script src="/proxy.js"></script>
   </body>
 </html>

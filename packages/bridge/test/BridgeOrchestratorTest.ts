@@ -630,4 +630,49 @@ describe("BridgeOrchestrator", () => {
       "No realtime updates for unmapped universe",
     );
   });
+
+  it("counts only mappings of existing entities as used channels", async () => {
+    const adapter = new MockAdapter([
+      makeMockProtocolBridge([makeEntity("light-1", "realtime", "realtime-light")], "bridge-1"),
+    ]);
+    const port = getTestPort();
+    const mapping = { targetType: "light", channelMode: "8bit" as const };
+    const config = makeConfig([
+      makeBridgeConfig("bridge-1", 0, [
+        { ...mapping, targetId: "light-1", dmxStart: 1 },
+        { ...mapping, targetId: "deleted-light", dmxStart: 4 },
+      ]),
+    ]);
+    config.artnet.port = port;
+    config.proxyTargets = [
+      {
+        id: "p",
+        protocol: "artnet",
+        delivery: "unicast",
+        address: "127.0.0.1",
+        port: getTestPort(),
+        routes: [
+          { targetUniverse: 0, targetStart: 1, targetEnd: 2, sourceUniverse: 0, sourceStart: 7 },
+        ],
+      },
+    ];
+    const artnet = new ArtNetReceiver({ bindAddress: "127.0.0.1", port });
+    orchestrator = new BridgeOrchestrator(config, artnet, new Map([["mock", () => adapter]]));
+    await orchestrator.start();
+
+    const sender = new ArtNetSender({ targetAddress: "127.0.0.1", port });
+    await sender.waitReady();
+    const lines = new Array<unknown>();
+    const originalWarn = console.warn;
+    console.warn = (line: unknown) => lines.push(line);
+    try {
+      sender.sendDmx(0, new Uint8Array(10).fill(1));
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    } finally {
+      console.warn = originalWarn;
+      sender.close();
+    }
+    assert.equal(lines.length, 1);
+    assert.match(String(lines[0]), /unmapped channels 4-6, 9-10 received/);
+  });
 });

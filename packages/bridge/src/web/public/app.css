@@ -450,3 +450,16 @@ td:last-child {
 .mapping-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .mapping-success { color: var(--accent-2); font-size: 0.85rem; margin-left: 8px; }
 .bridge-detail .panel-title { border-radius: 0; }
+
+/* ── Proxy target editor ────────────────────────────────────────────── */
+
+.proxy-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+.proxy-fields input[type="number"] {
+  width: 110px;
+}

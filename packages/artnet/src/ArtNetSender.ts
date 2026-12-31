@@ -11,12 +11,15 @@ export interface ArtNetSenderOptions {
   targetAddress?: string;
   /** Target UDP port (default: 6454) */
   port?: number;
+  /** Called for socket errors, and for send errors without a callback (default: log to console) */
+  onError?: (error: Error) => void;
 }
 
 export class ArtNetSender {
   private readonly targetAddress: string;
   private readonly port: number;
   private readonly socket: Socket;
+  private readonly onError: (error: Error) => void;
   private bound = false;
   private readonly readyPromise: Promise<void>;
 
@@ -25,20 +28,30 @@ export class ArtNetSender {
     this.port = options?.port ?? ARTNET_PORT;
     this.socket = createSocket({ type: "udp4", reuseAddr: true });
 
-    // Prevent unhandled error crashes
-    this.socket.on("error", (err) => console.error("[ArtNet] Sender socket error:", err.message));
+    this.onError =
+      options?.onError ?? ((err) => console.error("[ArtNet] Sender socket error:", err.message));
 
     // setBroadcast requires the socket to be bound; bind to an ephemeral port first
-    this.readyPromise = new Promise<void>((resolve) => {
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      this.socket.on("error", (err) => {
+        reject(err);
+        this.onError(err);
+      });
       this.socket.bind(0, () => {
         this.socket.setBroadcast(true);
         this.bound = true;
         resolve();
       });
     });
+    this.readyPromise.catch(() => undefined);
   }
 
-  /** Wait until the socket is bound and ready to send. */
+  /** Local UDP port the packets are sent from. Undefined until {@link waitReady} resolves. */
+  get localPort(): number | undefined {
+    return this.bound ? this.socket.address().port : undefined;
+  }
+
+  /** Wait until the socket is bound and ready to send. Rejects if binding fails. */
   waitReady(): Promise<void> {
     return this.readyPromise;
   }
@@ -49,22 +62,34 @@ export class ArtNetSender {
    * @param universe - 15-bit Port-Address
    * @param data     - DMX channel data (up to 512 bytes)
    * @param sequence - Sequence number (0 = disabled)
+   * @param callback - Called with the result of the send. Not called if the socket is not ready.
    */
-  sendDmx(universe: number, data: Uint8Array, sequence = 0): void {
+  sendDmx(
+    universe: number,
+    data: Uint8Array,
+    sequence = 0,
+    callback?: (error: Error | null) => void,
+  ): void {
     if (!this.bound) return;
-    const buf = serializeDmxPacket(universe, data, sequence);
-    this.socket.send(buf, 0, buf.length, this.port, this.targetAddress);
+    this.send(serializeDmxPacket(universe, data, sequence), callback);
   }
 
   /** Send an ArtPoll packet. */
   sendPoll(): void {
     if (!this.bound) return;
-    const buf = serializePollPacket();
-    this.socket.send(buf, 0, buf.length, this.port, this.targetAddress);
+    this.send(serializePollPacket());
+  }
+
+  private send(packet: Buffer, callback?: (error: Error | null) => void): void {
+    this.socket.send(packet, this.port, this.targetAddress, (err) => {
+      if (callback) callback(err);
+      else if (err) this.onError(err);
+    });
   }
 
   /** Close the underlying UDP socket. */
   close(): void {
+    this.bound = false;
     try {
       this.socket.close();
     } catch {
