@@ -24,11 +24,12 @@ function escapeHtml(s) {
   );
 }
 
-async function api(method, url, body) {
+async function api(method, url, body, signal) {
   const res = await fetch(url, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -114,6 +115,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   $("#btnDiscover").addEventListener("click", discover);
   $("#btnPair").addEventListener("click", pair);
+  // Leaving a field can add a warning that moves the button, and the browser then drops the click
+  $("#btnSaveConfig").addEventListener("mousedown", (e) => e.preventDefault());
   $("#btnSaveConfig").addEventListener("click", saveConfig);
   $("#btnAddArtnetTarget").addEventListener("click", () => addProxyTarget("artnet"));
   $("#btnAddSacnTarget").addEventListener("click", () => addProxyTarget("sacn"));
@@ -912,22 +915,40 @@ async function pair() {
 
 // ── Save config ──────────────────────────────────────────────────────────
 
+const SAVE_TIMEOUT_MS = 10_000;
+
+/** Locked while a save runs: the editor is rebuilt afterwards, which would discard edits. */
+function setConfigPanelLocked(locked) {
+  $("#configPanel").inert = locked;
+  $("#btnRefresh").disabled = locked;
+}
+
 async function saveConfig() {
   const status = $("#saveStatus");
+  const signal = AbortSignal.timeout(SAVE_TIMEOUT_MS);
+  document.activeElement?.blur(); // Fields update the draft when they lose focus
+  setConfigPanelLocked(true);
+  status.textContent = "Saving...";
   try {
     if (!config) throw new Error("Not saved: the config could not be loaded. Press Refresh.");
     // Pairing and the CLI also write the config, so start from the saved state
-    const freshConfig = await api("GET", "/api/config");
+    const freshConfig = await api("GET", "/api/config", undefined, signal);
     freshConfig.artnet.bindAddress = $("#cfgArtnetBind").value || "0.0.0.0";
     freshConfig.artnet.port = Number($("#cfgArtnetPort").value) || 6454;
     applyProxyDraft(freshConfig);
-    await api("PUT", "/api/config", freshConfig);
+    await api("PUT", "/api/config", freshConfig, signal);
     config = freshConfig;
     renderBridgeConfigList();
-    proxyTargetsSaved();
+    resetProxyDraft();
     toast(status, "ok", "Saved. Restart the bridge to apply changes.");
   } catch (e) {
-    toast(status, "err", e.message);
+    const message = signal.aborted
+      ? "The bridge did not answer, so it is unknown if the config was saved. Save again."
+      : e.message;
+    toast(status, "err", message);
+  } finally {
+    setConfigPanelLocked(false);
+    if (document.activeElement === document.body) $("#btnSaveConfig").focus();
   }
 }
 
