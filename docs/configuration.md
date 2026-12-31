@@ -78,7 +78,7 @@ If the config file does not exist on first run, a default one is created.
         }
       ]
     }
-    ],
+  ],
 
   "proxyFrameWaitMs": 0                 // Optional: wait for all source universes, in ms
 }
