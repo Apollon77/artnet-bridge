@@ -37,6 +37,8 @@ Open **Config** and scroll to **Proxy targets** to forward received channels to 
 3. Each range becomes a row. The input channels are preset to the same numbers, or to the first free block if those are in use. Adjust them in the row. A warning is shown for input channels that also control something else.
 4. Click **Save config** and restart the bridge.
 
+**Save config** keeps changes that were made elsewhere, for example with the CLI, in sections that were not edited on the page. If the ArtNet settings or the proxy targets were changed both on the page and elsewhere, nothing is saved and a message is shown.
+
 See [Configuration](configuration.md#proxy-targets) for all options and the sending behavior.
 
 ## WebSocket Protocol

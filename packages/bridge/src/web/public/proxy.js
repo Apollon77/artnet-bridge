@@ -103,23 +103,20 @@ function hasUnsavedProxyChanges() {
   return JSON.stringify(proxyDraft) !== proxyBaseline;
 }
 
-/**
- * Put the edited targets into a config that was just read from the server.
- * Throws if someone else changed the targets in the meantime.
- */
+/** True if channel ranges were entered, but not added to a target yet */
+function hasPendingChannelRanges() {
+  return [...document.querySelectorAll(".proxy-channel-ranges")].some((i) => i.value.trim());
+}
+
+/** Put the edited targets into a config that was just read from the server. */
 function applyProxyDraft(freshConfig) {
-  const pending = [...document.querySelectorAll(".proxy-channel-ranges")].some((i) => i.value.trim());
-  if (pending) {
+  if (hasPendingChannelRanges()) {
     throw new Error('Not saved: click "Add channels" for the entered target channels, or clear them.');
   }
-  if (!hasUnsavedProxyChanges()) return;
   const fresh = JSON.stringify(savedProxyTargets(freshConfig));
-  if (fresh !== proxyBaseline && fresh !== JSON.stringify(proxyDraft)) {
-    throw new Error(
-      "Not saved: the proxy targets were changed elsewhere. Press Refresh to load them and repeat your changes.",
-    );
+  if (isSectionEdited("proxy targets", proxyBaseline, JSON.stringify(proxyDraft), fresh)) {
+    freshConfig.proxyTargets = structuredClone(proxyDraft);
   }
-  freshConfig.proxyTargets = structuredClone(proxyDraft);
 }
 
 function isEditableProxyTarget(target) {
