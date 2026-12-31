@@ -8,6 +8,9 @@
             "path": "packages/sacn"
         },
         {
+            "path": "packages/ddp"
+        },
+        {
             "path": "packages/protocol"
         },
         {

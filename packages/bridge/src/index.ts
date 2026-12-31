@@ -10,9 +10,13 @@ export {
 } from "./config/ConfigSchema.js";
 export {
   type ArtNetProxyTarget,
+  type DdpProxyTarget,
+  type PixelFormat,
+  type PixelRoute,
   type ProxyRoute,
   type ProxyTargetConfig,
   type SacnProxyTarget,
+  type SourceFormat,
   validateProxyTargets,
 } from "./config/ProxyConfig.js";
 export type { ProxyTargetStatus } from "./proxy/DmxProxy.js";

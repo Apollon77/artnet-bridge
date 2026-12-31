@@ -1,5 +1,10 @@
 import * as assert from "node:assert/strict";
-import { resolveProxyTargets, validateProxyTargets } from "../../src/config/ProxyConfig.js";
+import { DEFAULT_CONFIG, validateConfig } from "../../src/config/ConfigSchema.js";
+import {
+  resolveProxyTargets,
+  validateFrameWait,
+  validateProxyTargets,
+} from "../../src/config/ProxyConfig.js";
 
 const route = {
   targetUniverse: 1,
@@ -144,5 +149,76 @@ describe("validateProxyTargets", () => {
     assert.match(validateProxyTargets([artnet, other]).join(), /used more than once/);
     const explicitPort = { ...artnet, id: "b", port: 6454 };
     assert.match(validateProxyTargets([artnet, explicitPort]).join(), /already sends to artnet/);
+  });
+});
+
+describe("DDP proxy targets", () => {
+  const pixels = {
+    targetStart: 1,
+    targetEnd: 170,
+    sourceUniverse: 0,
+    sourceStart: 1,
+    sourceFormat: "rgb",
+  };
+  const ddp = {
+    id: "d",
+    protocol: "ddp",
+    delivery: "unicast",
+    address: "10.0.0.7",
+    pixelFormat: "rgbw",
+    routes: [pixels],
+  };
+  const withRoute = (route: object): string =>
+    validateProxyTargets([{ ...ddp, routes: [{ ...pixels, ...route }] }]).join("\n");
+
+  it("should accept valid routes up to the last channel", () => {
+    assert.equal(withRoute({}), "");
+    assert.equal(withRoute({ sourceStart: 3 }), "");
+    assert.equal(withRoute({ sourceFormat: "dimmer-rgb", targetEnd: 128 }), "");
+    assert.equal(withRoute({ pixelsPerInput: 10, targetEnd: 1700 }), "");
+  });
+
+  const invalid: Array<[string, object, RegExp]> = [
+    ["a channel after the last one", { sourceStart: 4 }, /source channels must be within 1-512/],
+    ["more pixels than a universe holds", { targetEnd: 171 }, /Split the pixels/],
+    ["too many pixels with dimmer", { targetEnd: 129, sourceFormat: "dimmer-rgb" }, /Split the/],
+    ["a group more than fits", { pixelsPerInput: 10, targetEnd: 1701 }, /Split the pixels/],
+    ["an unknown source format", { sourceFormat: "grb" }, /sourceFormat must be/],
+    ["zero pixels per input", { pixelsPerInput: 0 }, /pixelsPerInput must be 1-65535/],
+    ["pixel 0", { targetStart: 0 }, /target pixels must be a range/],
+    ["a reversed range", { targetStart: 5, targetEnd: 4 }, /target pixels must be a range/],
+    ["a negative universe", { sourceUniverse: -1 }, /source universe must be/],
+  ];
+  for (const [title, route, expected] of invalid) {
+    it(`should reject ${title}`, () => assert.match(withRoute(route), expected));
+  }
+
+  it("should reject an unknown pixel format and other deliveries", () => {
+    const errors = validateProxyTargets([{ ...ddp, pixelFormat: "grb", delivery: "multicast" }]);
+    assert.match(errors.join("\n"), /delivery must be "unicast"[^]*pixelFormat must be/);
+  });
+
+  it("should reject overlapping pixels and a second target for the same device", () => {
+    const overlap = { ...pixels, targetStart: 170, targetEnd: 171, sourceUniverse: 1 };
+    assert.match(
+      validateProxyTargets([{ ...ddp, routes: [pixels, overlap] }]).join("\n"),
+      /target pixels 1-170 and 170-171 overlap$/,
+    );
+    assert.match(
+      validateProxyTargets([ddp, { ...ddp, id: "e", port: 4048 }]).join("\n"),
+      /already sends to ddp 10.0.0.7:4048/,
+    );
+  });
+
+  it("should ignore fields of the other route type", () => {
+    const strayUniverse = [pixels, { ...pixels, targetUniverse: 1 }];
+    assert.match(validateProxyTargets([{ ...ddp, routes: strayUniverse }]).join(), /pixels 1-170/);
+  });
+
+  it("should accept a frame wait of 0 to 1000 ms", () => {
+    for (const value of [undefined, 0, 1000]) assert.deepEqual(validateFrameWait(value), []);
+    for (const value of [-1, 1001, 1.5, "20"]) assert.equal(validateFrameWait(value).length, 1);
+    const config = { ...DEFAULT_CONFIG, proxyFrameWaitMs: -1 };
+    assert.match(validateConfig(config).join(), /proxyFrameWaitMs must be 0-1000/);
   });
 });

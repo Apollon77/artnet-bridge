@@ -145,6 +145,67 @@ describe("DMX proxy", () => {
     assert.equal(received[3][112], 0x40);
   });
 
+  it("should send the pixels of several universes to a DDP device as one frame", async () => {
+    const pixels = { sourceStart: 11, sourceFormat: "dimmer-rgb" } as const;
+    const running = await start([
+      {
+        id: "d",
+        protocol: "ddp",
+        delivery: "unicast",
+        address: "127.0.0.1",
+        port: targetPort,
+        pixelFormat: "rgbw",
+        routes: [
+          { ...pixels, targetStart: 1, targetEnd: 2, sourceUniverse: 0, pixelsPerInput: 2 },
+          { ...pixels, targetStart: 3, targetEnd: 3, sourceUniverse: 1 },
+        ],
+      },
+    ]);
+    const data = new Uint8Array(512);
+    data.set([255, 30, 20, 10], 10);
+    sender.sendDmx(0, data);
+    data.set([255, 1, 2, 3], 10);
+    sender.sendDmx(1, data);
+    await delay(100);
+
+    assert.equal(received.length, 1);
+    assert.deepEqual([...received[0].subarray(0, 10)], [0x41, 1, 0x1b, 1, 0, 0, 0, 0, 0, 12]);
+    assert.deepEqual([...received[0].subarray(10)], [20, 10, 0, 10, 20, 10, 0, 10, 0, 1, 2, 1]);
+    const [status] = running.getStatus().proxyTargets;
+    assert.equal(status.destination, `127.0.0.1:${targetPort}`);
+    assert.equal(status.framesSent, 1);
+  });
+
+  it("should report the source channels of pixels", () => {
+    const pixels = { targetStart: 1, targetEnd: 21, sourceUniverse: 5, sourceStart: 11 };
+    const routes = [
+      { ...pixels, sourceFormat: "dimmer-rgb", pixelsPerInput: 10 },
+      { ...pixels, targetStart: 22, targetEnd: 23, sourceStart: 101, sourceFormat: "rgb" },
+    ];
+    const proxy = new DmxProxy([
+      { ...artnetTarget(), protocol: "ddp", pixelFormat: "rgb", routes },
+    ]);
+    assert.deepEqual(
+      [...proxy.sourceChannels],
+      [
+        [
+          5,
+          [
+            { start: 11, end: 22 },
+            { start: 101, end: 106 },
+          ],
+        ],
+      ],
+    );
+  });
+
+  it("should start a DDP target that has no routes yet", () => {
+    const target = { ...artnetTarget(), protocol: "ddp", pixelFormat: "rgb", routes: [] };
+    const [status] = new DmxProxy([target]).getStatus();
+    assert.equal(status.error, undefined);
+    assert.equal(status.active, false);
+  });
+
   it("should not use its own Art-Net output as input", async () => {
     const arrivals = new Array<number>();
     const running = await start([
@@ -286,7 +347,7 @@ describe("DMX proxy", () => {
     assert.match(status.error ?? "", /must be an array/);
   });
 
-  for (const protocol of ["artnet", "sacn"]) {
+  for (const protocol of ["artnet", "sacn", "ddp"]) {
     it(`should report failed ${protocol} sends once in the log and in the status`, async () => {
       const proxy = new DmxProxy([
         {
@@ -295,7 +356,8 @@ describe("DMX proxy", () => {
           delivery: "unicast",
           address: "127.0.0.1",
           port: targetPort,
-          routes: [route],
+          pixelFormat: "rgb",
+          routes: [{ ...route, sourceFormat: "rgb" }],
         },
       ]);
       const logged = new Array<unknown[]>();

@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { ArtNetSender } from "@artnet-bridge/artnet";
+import { DdpSender } from "@artnet-bridge/ddp";
 import { SacnSender } from "@artnet-bridge/sacn";
 import {
   type ArtNetProxyTarget,
+  type DdpProxyTarget,
   type ProxyTargetConfig,
   type SacnProxyTarget,
   DEFAULT_BROADCAST_ADDRESS,
@@ -12,7 +14,7 @@ import {
 
 export type SendCallback = (error: Error | null) => void;
 
-/** Sends DMX universes to one proxy target. */
+/** Sends the data of one proxy target. DDP has no universes, so its output ignores the number. */
 export interface DmxOutput {
   /** Local UDP port if the output sends Art-Net, so that our receiver can ignore its packets. */
   readonly artnetSourcePort?: number;
@@ -28,9 +30,14 @@ export function createDmxOutput(
   target: ProxyTargetConfig,
   onError: (error: Error) => void,
 ): DmxOutput {
-  return target.protocol === "artnet"
-    ? new ArtNetOutput(target, onError)
-    : new SacnOutput(target, onError);
+  switch (target.protocol) {
+    case "artnet":
+      return new ArtNetOutput(target, onError);
+    case "sacn":
+      return new SacnOutput(target, onError);
+    case "ddp":
+      return new DdpOutput(target, onError);
+  }
 }
 
 class ArtNetOutput implements DmxOutput {
@@ -93,6 +100,33 @@ class SacnOutput implements DmxOutput {
   endUniverse(universe: number): Promise<void> {
     return this.sender.terminate(universe);
   }
+
+  stop(): Promise<void> {
+    return this.sender.close();
+  }
+}
+
+class DdpOutput implements DmxOutput {
+  private readonly sender: DdpSender;
+
+  constructor(target: DdpProxyTarget, onError: (error: Error) => void) {
+    this.sender = new DdpSender({
+      targetAddress: target.address,
+      port: proxyTargetPort(target),
+      pixelFormat: target.pixelFormat,
+      onError,
+    });
+  }
+
+  start(): Promise<void> {
+    return this.sender.waitReady();
+  }
+
+  send(_universe: number, data: Uint8Array, callback: SendCallback): void {
+    this.sender.sendFrame(data, callback);
+  }
+
+  async endUniverse(): Promise<void> {}
 
   stop(): Promise<void> {
     return this.sender.close();

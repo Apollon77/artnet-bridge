@@ -1,4 +1,6 @@
 import * as assert from "node:assert/strict";
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import { ArtNetReceiver, ArtNetSender } from "@artnet-bridge/artnet";
 import type {
   ProtocolAdapter,
@@ -675,4 +677,53 @@ describe("BridgeOrchestrator", () => {
     assert.equal(lines.length, 1);
     assert.match(String(lines[0]), /unmapped channels 4-6, 9-10 received/);
   });
+
+  for (const [frameWaitMs, framesBeforeWaitEnds] of [
+    [1000, 1],
+    [0, 2],
+    [-1, 2],
+  ]) {
+    it(`uses proxyFrameWaitMs ${frameWaitMs} from the config`, async () => {
+      const target = createSocket("udp4");
+      target.bind(0, "127.0.0.1");
+      await once(target, "listening");
+      let frames = 0;
+      target.on("message", () => frames++);
+      const port = getTestPort();
+      const config = makeConfig([]);
+      config.artnet.port = port;
+      config.proxyFrameWaitMs = frameWaitMs;
+      const pixels = { sourceStart: 1, sourceFormat: "rgb" } as const;
+      config.proxyTargets = [
+        {
+          id: "d",
+          protocol: "ddp",
+          delivery: "unicast",
+          address: "127.0.0.1",
+          port: target.address().port,
+          pixelFormat: "rgb",
+          routes: [
+            { ...pixels, targetStart: 1, targetEnd: 1, sourceUniverse: 0 },
+            { ...pixels, targetStart: 2, targetEnd: 2, sourceUniverse: 1 },
+          ],
+        },
+      ];
+      const artnet = new ArtNetReceiver({ bindAddress: "127.0.0.1", port });
+      orchestrator = new BridgeOrchestrator(config, artnet, new Map());
+      await orchestrator.start();
+      const sender = new ArtNetSender({ targetAddress: "127.0.0.1", port });
+      await sender.waitReady();
+      try {
+        sender.sendDmx(0, new Uint8Array(4));
+        sender.sendDmx(1, new Uint8Array(4));
+        await new Promise<void>((resolve) => setTimeout(resolve, 60));
+        sender.sendDmx(0, new Uint8Array(4).fill(1));
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        assert.equal(frames, framesBeforeWaitEnds);
+      } finally {
+        sender.close();
+        target.close();
+      }
+    });
+  }
 });

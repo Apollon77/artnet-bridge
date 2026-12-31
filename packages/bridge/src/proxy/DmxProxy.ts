@@ -1,16 +1,19 @@
 import { networkInterfaces } from "node:os";
 import type { SourceInfo } from "@artnet-bridge/artnet";
+import { DDP_BYTES_PER_PIXEL } from "@artnet-bridge/ddp";
 import {
   type ProxyRoute,
   type ProxyTargetConfig,
+  proxySourceRanges,
   proxyTargetAddress,
   proxyTargetPort,
   resolveProxyTargets,
   routeSourceEnd,
 } from "../config/ProxyConfig.js";
 import type { ChannelRange } from "../dmx/UnmappedChannelLogger.js";
-import { type DmxOutput, createDmxOutput } from "./DmxOutput.js";
-import { ProxyUniverse, type ProxyUniverseTiming } from "./ProxyUniverse.js";
+import { convertPixels } from "./convertPixels.js";
+import { type DmxOutput, type SendCallback, createDmxOutput } from "./DmxOutput.js";
+import { type FrameOutput, ProxyFrame, type ProxyFrameTiming } from "./ProxyFrame.js";
 
 /** How long a send error stays in the status after the last failed send. */
 const ERROR_VISIBLE_MS = 5000;
@@ -33,7 +36,7 @@ export interface ProxyTargetStatus {
 }
 
 /**
- * Forwards channel ranges of received universes to other Art-Net or sACN receivers.
+ * Forwards channel ranges of received universes to other Art-Net, sACN or DDP receivers.
  *
  * A target that is invalid or fails to start is reported in the log and the status. The others run.
  */
@@ -43,7 +46,7 @@ export class DmxProxy {
   private loopLogged = false;
 
   /** @param section - the `proxyTargets` section of the config, which can be hand-edited */
-  constructor(section: unknown, timing?: ProxyUniverseTiming) {
+  constructor(section: unknown, timing?: ProxyFrameTiming) {
     for (const target of resolveProxyTargets(section)) {
       if ("config" in target) {
         this.targets.push(new ProxyTarget(target.config, timing));
@@ -59,10 +62,10 @@ export class DmxProxy {
   /** Channels that the targets read, per Art-Net universe. */
   get sourceChannels(): Map<number, ChannelRange[]> {
     const channels = new Map<number, ChannelRange[]>();
-    for (const route of this.targets.flatMap((target) => target.routes)) {
-      const ranges = channels.get(route.sourceUniverse) ?? [];
-      ranges.push({ start: route.sourceStart, end: routeSourceEnd(route) });
-      channels.set(route.sourceUniverse, ranges);
+    for (const { universe, start, end } of this.targets.flatMap((t) => t.sourceRanges)) {
+      const ranges = channels.get(universe) ?? [];
+      ranges.push({ start, end });
+      channels.set(universe, ranges);
     }
     return channels;
   }
@@ -100,7 +103,7 @@ export class DmxProxy {
 }
 
 class ProxyTarget {
-  private readonly universes: ProxyUniverse[];
+  private readonly frames: ProxyFrame[];
   private readonly output: DmxOutput;
   private readonly name: string;
   private readonly destination: string;
@@ -112,18 +115,12 @@ class ProxyTarget {
 
   constructor(
     private readonly config: ProxyTargetConfig,
-    timing?: ProxyUniverseTiming,
+    timing?: ProxyFrameTiming,
   ) {
     this.name = config.name || config.id;
     this.destination = formatDestination(config);
     this.output = createDmxOutput(config, (err) => this.handleSendError(err));
 
-    const byUniverse = new Map<number, ProxyRoute[]>();
-    for (const route of config.routes) {
-      const routes = byUniverse.get(route.targetUniverse) ?? [];
-      routes.push(route);
-      byUniverse.set(route.targetUniverse, routes);
-    }
     const onSendResult = (err: Error | null): void => {
       if (err) {
         this.handleSendError(err);
@@ -132,14 +129,11 @@ class ProxyTarget {
       this.framesSent++;
       this.lastFrameTime = Date.now();
     };
-    this.universes = [...byUniverse].map(
-      ([universe, routes]) =>
-        new ProxyUniverse(universe, routes, this.output, onSendResult, timing),
-    );
+    this.frames = createFrames(config, this.output, onSendResult, timing);
   }
 
-  get routes(): ProxyRoute[] {
-    return this.config.routes;
+  get sourceRanges(): ReturnType<typeof proxySourceRanges> {
+    return proxySourceRanges(this.config);
   }
 
   get artnetSourcePort(): number | undefined {
@@ -151,7 +145,7 @@ class ProxyTarget {
       await this.output.start();
       this.running = true;
       console.log(
-        `[Proxy] "${this.name}" forwards ${this.config.routes.length} channel range(s) to ` +
+        `[Proxy] "${this.name}" forwards ${this.config.routes.length} range(s) to ` +
           `${this.config.protocol} ${this.destination}`,
       );
     } catch (err) {
@@ -162,7 +156,7 @@ class ProxyTarget {
 
   async stop(): Promise<void> {
     this.running = false;
-    for (const universe of this.universes) universe.stop();
+    for (const frame of this.frames) frame.stop();
     try {
       await this.output.stop();
     } catch (err) {
@@ -172,7 +166,7 @@ class ProxyTarget {
 
   handleDmx(universe: number, data: Uint8Array): void {
     if (!this.running) return;
-    for (const target of this.universes) target.handleSource(universe, data);
+    for (const frame of this.frames) frame.handleSource(universe, data);
   }
 
   getStatus(): ProxyTargetStatus {
@@ -182,7 +176,7 @@ class ProxyTarget {
       protocol: this.config.protocol,
       destination: this.destination,
       running: this.running,
-      active: this.universes.some((u) => u.active),
+      active: this.frames.some((frame) => frame.active),
       framesSent: this.framesSent,
       lastFrameTime: this.lastFrameTime,
       error: this.startError ?? this.recentSendError()?.message,
@@ -201,6 +195,51 @@ class ProxyTarget {
     if (!this.sendError) return undefined;
     return performance.now() - this.sendError.time < ERROR_VISIBLE_MS ? this.sendError : undefined;
   }
+}
+
+/** One frame per target universe. A DDP target has a single frame with all pixels. */
+function createFrames(
+  config: ProxyTargetConfig,
+  output: DmxOutput,
+  onSendResult: SendCallback,
+  timing?: ProxyFrameTiming,
+): ProxyFrame[] {
+  const frameOutput = (universe: number): FrameOutput => ({
+    send: (frame, callback) => output.send(universe, frame, callback),
+    end: () => output.endUniverse(universe),
+  });
+
+  if (config.protocol === "ddp") {
+    const { routes, pixelFormat } = config;
+    if (routes.length === 0) return [];
+    const pixels = Math.max(...routes.map((route) => route.targetEnd));
+    const inputs = routes.map((route) => ({
+      sourceUniverse: route.sourceUniverse,
+      write: (source: Uint8Array, frame: Uint8Array) =>
+        convertPixels(route, pixelFormat, source, frame),
+    }));
+    const size = pixels * DDP_BYTES_PER_PIXEL[pixelFormat];
+    return [new ProxyFrame(size, inputs, frameOutput(0), onSendResult, timing)];
+  }
+
+  const byUniverse = new Map<number, ProxyRoute[]>();
+  for (const route of config.routes) {
+    const routes = byUniverse.get(route.targetUniverse) ?? [];
+    routes.push(route);
+    byUniverse.set(route.targetUniverse, routes);
+  }
+  return [...byUniverse].map(([universe, routes]) => {
+    const size = Math.max(...routes.map((route) => route.targetEnd));
+    const inputs = routes.map((route) => ({
+      sourceUniverse: route.sourceUniverse,
+      write: (source: Uint8Array, frame: Uint8Array) =>
+        frame.set(
+          source.subarray(route.sourceStart - 1, routeSourceEnd(route)),
+          route.targetStart - 1,
+        ),
+    }));
+    return new ProxyFrame(size, inputs, frameOutput(universe), onSendResult, timing);
+  });
 }
 
 function formatDestination(config: ProxyTargetConfig): string {

@@ -30,14 +30,18 @@ Detail panels are loaded on demand. Entity data is only pushed to the client for
 
 ## Proxy Targets
 
-Open **Config** and scroll to **Proxy targets** to forward received channels to other Art-Net or sACN devices:
+Open **Config** and scroll to **Proxy targets** to forward received channels to other Art-Net, sACN or DDP devices:
 
 1. Click **Add Art-Net target** or **Add sACN target** and enter name, delivery and address.
 2. Enter the target universe and the target channels, for example `1-16, 33-48`, and the input universe of this bridge that supplies the data. Click **Add channels**.
 3. Each range becomes a row. The input channels are preset to the same numbers, or to the first free block if those are in use. Adjust them in the row. A warning is shown for input channels that also control something else.
 4. Click **Save config** and restart the bridge.
 
-**Save config** keeps changes that were made elsewhere, for example with the CLI, in sections that were not edited on the page. If the ArtNet settings or the proxy targets were changed both on the page and elsewhere, nothing is saved and a message is shown.
+For DDP devices such as WLED, click **Add DDP target**, enter the IP address and select the pixel format. Then enter the number of pixels, the input format and the first input universe, and click **Add pixels**. One row per input universe is created, because a universe holds only 170 RGB or 128 Dimmer+RGB colors. With **Pixels per input color** above 1, one input color controls several pixels.
+
+**Wait for all input universes (ms)** helps if a target is fed by several input universes and shows breaks in fast effects. See [Waiting for All Source Universes](configuration.md#waiting-for-all-source-universes) for suitable values.
+
+**Save config** keeps changes that were made elsewhere, for example with the CLI, in sections that were not edited on the page. If the ArtNet settings or the proxy settings were changed both on the page and elsewhere, nothing is saved and a message is shown.
 
 See [Configuration](configuration.md#proxy-targets) for all options and the sending behavior.
 

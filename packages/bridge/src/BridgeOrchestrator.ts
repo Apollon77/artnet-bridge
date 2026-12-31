@@ -11,6 +11,7 @@ import type { AppConfig, BridgeConfig } from "./config/ConfigSchema.js";
 import { ArtNetTrafficLogger } from "./ArtNetTrafficLogger.js";
 import { type BridgeMapping, DmxMapper } from "./dmx/DmxMapper.js";
 import { UnmappedChannelLogger } from "./dmx/UnmappedChannelLogger.js";
+import { validateFrameWait } from "./config/ProxyConfig.js";
 import { DmxProxy, type ProxyTargetStatus } from "./proxy/DmxProxy.js";
 import { RealtimeScheduler } from "./scheduler/RealtimeScheduler.js";
 import { LimitedScheduler } from "./scheduler/LimitedScheduler.js";
@@ -188,7 +189,12 @@ export class BridgeOrchestrator {
     this.createSchedulers();
 
     // 5. Start proxy targets
-    this.proxy = new DmxProxy(this.config.proxyTargets);
+    const { proxyTargets, proxyFrameWaitMs } = this.config;
+    const frameWaitErrors = validateFrameWait(proxyFrameWaitMs);
+    for (const error of frameWaitErrors) console.error(`[Proxy] ${error}. Using 0`);
+    this.proxy = new DmxProxy(proxyTargets, {
+      frameWaitMs: frameWaitErrors.length > 0 ? 0 : proxyFrameWaitMs,
+    });
     await this.proxy.start();
     this.unmappedChannelLogger = createUnmappedChannelLogger(this.proxy, mappings);
 
